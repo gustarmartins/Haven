@@ -1,4 +1,4 @@
-package sh.haven.app.transport
+package com.mekki.haven.transport
 
 import io.mockk.mockk
 import org.junit.Assert.assertEquals

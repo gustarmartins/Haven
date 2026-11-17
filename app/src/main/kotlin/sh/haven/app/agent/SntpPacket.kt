@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 /**
  * NTPv4 packet codec for [SntpServer] (RFC 5905 header, RFC 4330-sized

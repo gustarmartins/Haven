@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.content.Context
 import android.util.Log
@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import sh.haven.app.R
+import com.mekki.haven.R
 import sh.haven.core.data.db.AgentAuditEventDao
 import sh.haven.core.data.db.entities.AgentAuditEvent
 import javax.inject.Inject

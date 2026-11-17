@@ -1,4 +1,4 @@
-package sh.haven.app.update
+package com.mekki.haven.update
 
 import android.content.Context
 import androidx.lifecycle.DefaultLifecycleObserver

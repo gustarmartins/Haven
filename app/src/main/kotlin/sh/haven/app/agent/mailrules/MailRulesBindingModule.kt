@@ -1,4 +1,4 @@
-package sh.haven.app.agent.mailrules
+package com.mekki.haven.agent.mailrules
 
 import dagger.Binds
 import dagger.Module

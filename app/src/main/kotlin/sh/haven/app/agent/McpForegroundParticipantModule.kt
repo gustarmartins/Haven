@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import dagger.Lazy
 import dagger.Module

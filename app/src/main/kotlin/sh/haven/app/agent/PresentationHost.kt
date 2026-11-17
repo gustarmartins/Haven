@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -91,8 +91,8 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
-import sh.haven.app.MainActivity
-import sh.haven.app.R
+import com.mekki.haven.MainActivity
+import com.mekki.haven.R
 import sh.haven.core.data.agent.AgentPresentationManager
 import sh.haven.core.data.agent.PresentedMedia
 import sh.haven.core.data.agent.PresentedMediaKind

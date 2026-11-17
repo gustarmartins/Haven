@@ -1,4 +1,4 @@
-package sh.haven.app.usb
+package com.mekki.haven.usb
 
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope

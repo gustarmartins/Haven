@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import dagger.Lazy
 import io.mockk.every
@@ -8,7 +8,7 @@ import kotlinx.coroutines.Job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.haven.app.agent.TerminalInputQueue
+import com.mekki.haven.agent.TerminalInputQueue
 import sh.haven.core.data.agent.AgentConsentManager
 import sh.haven.core.ssh.SshSessionManager
 import javax.inject.Inject

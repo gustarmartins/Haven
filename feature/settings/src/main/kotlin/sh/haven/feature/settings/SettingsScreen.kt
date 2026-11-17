@@ -2798,7 +2798,7 @@ private fun BackupPasswordDialog(
     )
 }
 
-private const val GITHUB_URL = "https://github.com/GlassOnTin/Haven"
+private const val GITHUB_URL = "https://github.com/gustarmartins/Haven"
 private const val KOFI_URL = "https://ko-fi.com/glassontin"
 
 @Composable

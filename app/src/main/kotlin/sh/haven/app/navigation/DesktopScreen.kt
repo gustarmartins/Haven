@@ -1,4 +1,4 @@
-package sh.haven.app.navigation
+package com.mekki.haven.navigation
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -49,10 +49,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import sh.haven.app.R
-import sh.haven.app.desktop.DesktopManagerScreen
-import sh.haven.app.desktop.DesktopTab
-import sh.haven.app.desktop.DesktopViewModel
+import com.mekki.haven.R
+import com.mekki.haven.desktop.DesktopManagerScreen
+import com.mekki.haven.desktop.DesktopTab
+import com.mekki.haven.desktop.DesktopViewModel
 import sh.haven.core.data.preferences.NavBlockMode
 import sh.haven.core.data.preferences.ToolbarLayout
 import sh.haven.core.wayland.WaylandDesktopView

@@ -889,24 +889,7 @@ fun SftpScreen(
                     }
                 }
             }
-            attachProgress?.let { p ->
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    if (p.totalBytes > 0) {
-                        LinearProgressIndicator(
-                            progress = { p.transferredBytes.toFloat() / p.totalBytes.toFloat() },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    Text(
-                        stringResource(R.string.sftp_attach_sending, p.fileName),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                    )
-                }
-            }
+            attachProgress?.let { sh.haven.feature.sftp.attach.AttachUploadProgress(it) }
             AnimatedVisibility(visible = showFilterBar && activeProfileId != null) {
                 Row(
                     modifier = Modifier

@@ -10,7 +10,7 @@ import javax.inject.Singleton
 /**
  * App→feature bridge for "which connection is the MCP agent operating on right now".
  *
- * The `app`-layer MCP dispatch ([sh.haven.app.agent] McpTools) calls [touch] with the
+ * The `app`-layer MCP dispatch ([com.mekki.haven.agent] McpTools) calls [touch] with the
  * profile a tool targets; the Connections UI observes [activeProfiles] and lights that
  * connection's per-row MCP indicator for a short window. Lives in `core/data` (like
  * `AgentUiCommandBus`) so both modules share it without an app→feature dependency.

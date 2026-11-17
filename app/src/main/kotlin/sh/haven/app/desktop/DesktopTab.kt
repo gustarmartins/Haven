@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import android.graphics.Bitmap
 import kotlinx.coroutines.flow.MutableStateFlow

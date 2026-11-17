@@ -1540,7 +1540,7 @@ class UserPreferencesRepository @Inject constructor(
 
     /**
      * MCP clients the user has paired via the first-connect prompt
-     * fired from [sh.haven.app.agent.McpServer.handleInitialize].
+     * fired from [com.mekki.haven.agent.McpServer.handleInitialize].
      * Stored by `clientInfo.name` exactly as the client sent it.
      *
      * Empty default — a fresh Haven install rejects every MCP client

@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject

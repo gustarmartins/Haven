@@ -51,7 +51,7 @@ object RcloneBridge {
      * calls.  Safe to call multiple times (subsequent calls are no-ops).
      *
      * @param configPath absolute path to the rclone config file
-     *                   (e.g. `/data/data/sh.haven.app/files/rclone/rclone.conf`).
+     *                   (e.g. `/data/data/com.mekki.haven/files/rclone/rclone.conf`).
      *                   Pass empty string to use rclone's default.
      */
     fun initialize(configPath: String) {

@@ -1,11 +1,11 @@
-package sh.haven.app
+package com.mekki.haven
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.haven.app.R
+import com.mekki.haven.R
 import sh.haven.core.security.BiometricAuthenticator
 
 /**

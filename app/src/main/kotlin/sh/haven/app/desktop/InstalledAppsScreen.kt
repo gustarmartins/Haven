@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -45,7 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import sh.haven.app.R as AppR
+import com.mekki.haven.R as AppR
 import sh.haven.core.local.AppScanResult
 import sh.haven.core.local.InstalledApp
 

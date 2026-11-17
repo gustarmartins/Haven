@@ -1,4 +1,4 @@
-package sh.haven.app.workspace
+package com.mekki.haven.workspace
 
 import android.util.Log
 import androidx.lifecycle.ViewModel

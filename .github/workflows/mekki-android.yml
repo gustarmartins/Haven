@@ -1,0 +1,103 @@
+name: Mekki Haven arm64
+
+on:
+  push:
+    branches: ["mekki/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mekki-haven-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          submodules: false
+      - uses: ./.github/actions/init-submodules-with-retry
+      - uses: ./.github/actions/setup-toolchain
+      - name: Verify pinned submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          git submodule status --recursive > submodules.txt
+          cat submodules.txt
+          if grep -Eq '^[+U-]' submodules.txt; then exit 1; fi
+          git rev-parse HEAD > source-commit.txt
+      - name: Test upload, terminal, navigation and data changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          ./gradlew :feature:sftp:testDebugUnitTest :feature:terminal:testDebugUnitTest
+          :app:testArm64FullDebugUnitTest :core:data:testDebugUnitTest
+          -PtargetAbi=arm64 -PunsignedRelease
+          -PexcludeSshlibContractTests=true -PskipWaylandNatives=true
+          -PskipFfmpegNatives=true -PskipUml=true
+          -Pkotlin.compiler.execution.strategy=in-process --continue
+      - name: Reconcile test reports
+        shell: python
+        run: |
+          import glob, json, xml.etree.ElementTree as ET
+          reports = glob.glob('**/build/test-results/**/TEST-*.xml', recursive=True)
+          suites = [ET.parse(p).getroot() for p in reports]
+          counts = {k: sum(int(s.get(k, 0)) for s in suites) for k in ('tests', 'failures', 'errors', 'skipped')}
+          upload = [s for s in suites if s.get('name', '').endswith('.TerminalAttachCoordinatorTest')]
+          assert len(upload) == 1 and int(upload[0].get('tests', 0)) == 10, 'All ten real upload regression cases must execute'
+          assert counts['tests'] > 0 and counts['failures'] == counts['errors'] == 0, counts
+          open('test-summary.json', 'w').write(json.dumps(counts, indent=2))
+          print(counts)
+      - name: Release test JVM before optimized packaging
+        run: ./gradlew --stop
+      - name: Build full arm64 unsigned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          ./gradlew :app:assembleArm64FullRelease -PtargetAbi=arm64
+          -PunsignedRelease -PnoLintVital
+          -Pkotlin.compiler.execution.strategy=in-process
+      - name: Check release identity and native payload
+        shell: python
+        run: |
+          import glob, json, zipfile, hashlib
+          metadata = json.load(open('app/build/outputs/apk/arm64Full/release/output-metadata.json'))
+          assert metadata['applicationId'] == 'com.mekki.haven', metadata
+          apks = glob.glob('app/build/outputs/apk/arm64Full/release/*.apk')
+          assert len(apks) == 1, apks
+          with zipfile.ZipFile(apks[0]) as z:
+            assert any(p.startswith('lib/arm64-v8a/') for p in z.namelist())
+            assert 'classes.dex' in z.namelist()
+          print(apks[0], hashlib.sha256(open(apks[0], 'rb').read()).hexdigest())
+      - name: Verify R8 reflection and native stubs
+        run: |
+          ./scripts/check-r8-kept-classes.sh
+          ./scripts/check-native-libs.sh
+      - name: Retain release for local persistent signing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mekki-haven-arm64-release
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/arm64Full/release/*.apk
+            app/build/outputs/apk/arm64Full/release/output-metadata.json
+            app/build/outputs/mapping/arm64FullRelease/mapping.txt
+            source-commit.txt
+            submodules.txt
+            test-summary.json
+      - name: Retain test and compiler evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mekki-haven-checks
+          if-no-files-found: warn
+          path: |
+            **/build/test-results/**/TEST-*.xml
+            **/build/reports/tests/
+            source-commit.txt
+            submodules.txt
+            test-summary.json

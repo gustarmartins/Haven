@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import sh.haven.core.mcp.McpError
 import android.content.Context
@@ -49,7 +49,7 @@ class HavenUiToolsTest {
         agentUiCommandBus = sh.haven.core.data.agent.AgentUiCommandBus(),
         transportSelector = mockk<sh.haven.feature.sftp.transport.TransportSelector>(relaxed = true),
         workspaceRepository = mockk<sh.haven.core.data.repository.WorkspaceRepository>(relaxed = true),
-        workspaceLauncher = mockk<sh.haven.app.workspace.WorkspaceLauncher>(relaxed = true),
+        workspaceLauncher = mockk<com.mekki.haven.workspace.WorkspaceLauncher>(relaxed = true),
         tunnelConfigRepository = mockk<sh.haven.core.data.repository.TunnelConfigRepository>(relaxed = true),
         tunnelManager = mockk<sh.haven.core.tunnel.TunnelManager>(relaxed = true),
         terminalSessionRegistry = TerminalSessionRegistry(),
@@ -69,8 +69,8 @@ class HavenUiToolsTest {
         aiRouteRegistry = sh.haven.core.openai.AiRouteRegistry(),
         usbBroker = mockk<sh.haven.core.usb.UsbBroker>(relaxed = true),
         usbIpServer = mockk<sh.haven.core.usb.UsbIpServer>(relaxed = true),
-            usbDriveVmManager = mockk<sh.haven.app.usb.UsbDriveVmManager>(relaxed = true),
-            umlRecoveryManager = mockk<sh.haven.app.usb.UmlRecoveryManager>(relaxed = true),
+            usbDriveVmManager = mockk<com.mekki.haven.usb.UsbDriveVmManager>(relaxed = true),
+            umlRecoveryManager = mockk<com.mekki.haven.usb.UmlRecoveryManager>(relaxed = true),
         presentationManager = sh.haven.core.data.agent.AgentPresentationManager(),
         havenUiBridge = bridge,
         standingPolicyRepository = mockk(relaxed = true),

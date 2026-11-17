@@ -1,8 +1,8 @@
-package sh.haven.app
+package com.mekki.haven
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import sh.haven.app.navigation.Screen
+import com.mekki.haven.navigation.Screen
 
 class ScreenTest {
 

@@ -132,7 +132,7 @@ class ShizukuBridgeProtocolTest {
     @Test
     fun `ShizukuPtyClient builds interactive and command argv plus RISH_APPLICATION_ID`() {
         val ctx = mockk<Context>(relaxed = true) {
-            every { packageName } returns "sh.haven.app.debug"
+            every { packageName } returns "com.mekki.haven.debug"
         }
         val client = ShizukuPtyClient(ctx)
 
@@ -147,7 +147,7 @@ class ShizukuBridgeProtocolTest {
         assertArrayEquals(arrayOf("/system/bin/sh", "-c", "id"), oneShotArgs)
 
         val env = client.buildShellEnv(locale = "C.UTF-8", term = "xterm-256color").toList()
-        assertTrue(env.contains("RISH_APPLICATION_ID=sh.haven.app.debug"))
+        assertTrue(env.contains("RISH_APPLICATION_ID=com.mekki.haven.debug"))
         assertTrue(env.contains("HOME=/data/local/tmp"))
         assertTrue(env.contains("TERM=xterm-256color"))
     }

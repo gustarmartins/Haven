@@ -186,7 +186,7 @@ class SftpTransportDeleteTest {
                 docId = "primary:Download/report.pdf",
                 externalStorageDir = SftpViewModel.resolvePrimaryExternalStoragePath(
                     envExternalStoragePath = "/storage/emulated/0",
-                    filesDirPath = "/data/user/11/sh.haven.app/files",
+                    filesDirPath = "/data/user/11/com.mekki.haven/files",
                     uid = 1110234,
                 ),
             ),

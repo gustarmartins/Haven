@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Haven</string>
+    <string name="app_name">Mekki Haven</string>
 
     <!-- Navigation labels live in :core:ui strings.xml so all locales
          share one source. The previous `nav_connections = "Connections"`

@@ -822,8 +822,9 @@ fun TerminalScreen(
     // fire on recomposition.
     val pendingAttachInjection by viewModel.pendingAttachInjection.collectAsState()
     LaunchedEffect(pendingAttachInjection) {
-        val text = pendingAttachInjection ?: return@LaunchedEffect
-        val tab = viewModel.tabs.value.getOrNull(viewModel.activeTabIndex.value)
+        val attachment = pendingAttachInjection ?: return@LaunchedEffect
+        val text = attachment.text
+        val tab = viewModel.tabs.value.firstOrNull { it.sessionId == attachment.sessionId }
         if (tab != null) {
             val payload = if (tab.bracketPasteMode.value) {
                 "[200~$text[201~"
@@ -1320,7 +1321,9 @@ fun TerminalScreen(
         )
     }
 
+    val uploadProgress by viewModel.attachCoordinator.progress.collectAsState()
     Column(modifier = Modifier.fillMaxSize()) {
+        uploadProgress?.let { sh.haven.feature.sftp.attach.AttachUploadProgress(it) }
         if (tabs.isEmpty()) {
             EmptyTerminalState(
                 fontSize = fontSize,

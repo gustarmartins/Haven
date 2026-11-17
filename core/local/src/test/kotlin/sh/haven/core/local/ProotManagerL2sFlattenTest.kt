@@ -94,8 +94,8 @@ class ProotManagerL2sFlattenTest {
         val l2s = File(root, ".l2s").apply { mkdirs() }
         val dpkg = File(root, "var/lib/dpkg").apply { mkdirs() }
         File(l2s, ".l2s.status0001.0002").writeText("relocated payload")
-        symlink(File(l2s, ".l2s.status0001"), "/data/user/0/sh.haven.app/files/proot/rootfs/debian-trixie/.l2s/.l2s.status0001.0002")
-        symlink(File(dpkg, "status-old"), "/data/user/0/sh.haven.app/files/proot/rootfs/debian-trixie/.l2s/.l2s.status0001")
+        symlink(File(l2s, ".l2s.status0001"), "/data/user/0/com.mekki.haven/files/proot/rootfs/debian-trixie/.l2s/.l2s.status0001.0002")
+        symlink(File(dpkg, "status-old"), "/data/user/0/com.mekki.haven/files/proot/rootfs/debian-trixie/.l2s/.l2s.status0001")
 
         // Only the user-visible link is materialized (the chain lives in
         // .l2s, which is dropped wholesale afterwards).

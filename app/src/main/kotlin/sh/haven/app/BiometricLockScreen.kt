@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import android.content.Intent
 import android.provider.Settings
@@ -28,7 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import sh.haven.app.R
+import com.mekki.haven.R
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity

@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import sh.haven.core.rdp.RdpSession
 import sh.haven.rdp.MouseButton

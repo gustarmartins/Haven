@@ -1,4 +1,4 @@
-package sh.haven.app.usb
+package com.mekki.haven.usb
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

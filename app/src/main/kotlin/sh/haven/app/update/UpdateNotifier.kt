@@ -1,4 +1,4 @@
-package sh.haven.app.update
+package com.mekki.haven.update
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,7 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import sh.haven.app.R
+import com.mekki.haven.R
 import sh.haven.core.data.update.UpdateChecker
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject

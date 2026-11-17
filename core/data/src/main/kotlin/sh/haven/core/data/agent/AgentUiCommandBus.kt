@@ -12,7 +12,7 @@ import javax.inject.Singleton
  * invokes a navigation/state-promotion verb. UI collectors (`HavenNavHost`,
  * `SftpViewModel`, future feature ViewModels) subscribe and react.
  *
- * Modeled on [sh.haven.app.navigation.DebugNavEvents] but Hilt-scoped
+ * Modeled on [com.mekki.haven.navigation.DebugNavEvents] but Hilt-scoped
  * because it has real (not debug-only) wiring and needs to be injectable
  * into MCP tool handlers.
  *

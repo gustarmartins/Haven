@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import sh.haven.core.data.agent.AgentUiCommand
 import sh.haven.core.data.db.entities.ConnectionProfile

@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * Pure JVM tests for the notification token bucket (#851), driven by an
- * injectable clock so no real time passes (the [sh.haven.app.agent.NmeaFanOutTest]
+ * injectable clock so no real time passes (the [com.mekki.haven.agent.NmeaFanOutTest]
  * idiom).
  */
 class NotifyRateLimiterTest {

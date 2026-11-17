@@ -1,3 +1,17 @@
+## Mekki Haven
+
+Personal fork of [GlassHaven/Haven](https://github.com/GlassHaven/Haven), initially
+based on v5.94.53. Image/file uploads show their real byte progress in Terminal,
+Files and a quiet progress notification, with explicit completion/failure. An
+upload remains bound to the terminal session that started it. App-tab navigation
+uses the visible tabs; swiping across terminal text never switches app pages.
+
+The fork installs as `com.mekki.haven` (Mekki Haven), alongside the original app.
+Use Haven's encrypted backup/export and import for connections and credentials;
+Android Keystore ciphertext must not be copied between the two application UIDs.
+Release CI builds an unsigned arm64 full APK; the persistent fork signing key is
+kept outside the repository and is never uploaded to CI.
+
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/icon.png" width="80" alt="Haven icon" />
 </p>

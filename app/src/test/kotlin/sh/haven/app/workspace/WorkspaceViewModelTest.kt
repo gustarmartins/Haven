@@ -1,4 +1,4 @@
-package sh.haven.app.workspace
+package com.mekki.haven.workspace
 
 import io.mockk.Runs
 import io.mockk.coEvery

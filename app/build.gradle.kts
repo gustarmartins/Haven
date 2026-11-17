@@ -6,15 +6,15 @@ plugins {
 }
 
 android {
-    namespace = "sh.haven.app"
+    namespace = "com.mekki.haven"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "sh.haven.app"
+        applicationId = "com.mekki.haven"
         minSdk = 26
         targetSdk = 35
         versionCode = 978
-        versionName = "5.94.53"
+        versionName = "5.94.53-mekki.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -76,7 +76,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (providers.gradleProperty("unsignedRelease").isPresent) null else signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             // The release workflow passes -PnoLintVital: lintVitalAnalyze ran

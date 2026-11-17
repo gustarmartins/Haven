@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import android.app.PictureInPictureParams
 import android.content.Intent
@@ -37,9 +37,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sh.haven.core.data.agent.PresentedMediaKind
-import sh.haven.app.agent.AppWindowConnectionStore
-import sh.haven.app.agent.AppWindowVncController
-import sh.haven.app.agent.PipController
+import com.mekki.haven.agent.AppWindowConnectionStore
+import com.mekki.haven.agent.AppWindowVncController
+import com.mekki.haven.agent.PipController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
@@ -47,9 +47,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import sh.haven.app.agent.ConsentHost
+import com.mekki.haven.agent.ConsentHost
 import sh.haven.core.data.agent.AgentConsentManager
-import sh.haven.app.navigation.HavenNavHost
+import com.mekki.haven.navigation.HavenNavHost
 import sh.haven.core.data.preferences.UserPreferencesRepository
 import sh.haven.core.data.repository.ConnectionRepository
 import sh.haven.core.fido.FidoAuthenticator
@@ -103,10 +103,10 @@ class MainActivity : AppCompatActivity() {
     // Workspace launcher (singleton) — invoked when a launcher
     // long-press shortcut routes the workspace id through onCreate /
     // onNewIntent.
-    @Inject lateinit var workspaceLauncher: sh.haven.app.workspace.WorkspaceLauncher
+    @Inject lateinit var workspaceLauncher: com.mekki.haven.workspace.WorkspaceLauncher
     // App-window launcher (singleton) — invoked when a home-screen pinned
     // shortcut routes an app-window def id through onCreate / onNewIntent.
-    @Inject lateinit var appWindowLauncher: sh.haven.app.desktop.AppWindowLauncher
+    @Inject lateinit var appWindowLauncher: com.mekki.haven.desktop.AppWindowLauncher
     // Picture-in-Picture for app windows: PipController bridges PiP state to
     // the composition; the store owns the live VNC connection so it survives
     // the overlay→PiP→overlay round-trip.
@@ -115,9 +115,9 @@ class MainActivity : AppCompatActivity() {
     // Lets the MCP agent endpoint capture and drive Haven's own UI
     // (self-hosting loop, §1a). Holds a weak ref to the foreground
     // activity; attach/detach mirror fidoAuthenticator's lifecycle.
-    @Inject lateinit var havenUiBridge: sh.haven.app.agent.HavenUiBridge
+    @Inject lateinit var havenUiBridge: com.mekki.haven.agent.HavenUiBridge
 
-    @Inject lateinit var taskerOverlayCoordinator: sh.haven.app.tasker.TaskerOverlayCoordinator
+    @Inject lateinit var taskerOverlayCoordinator: com.mekki.haven.tasker.TaskerOverlayCoordinator
 
     /**
      * A pending Tasker overlay run (profileId → command). Set by
@@ -205,13 +205,13 @@ class MainActivity : AppCompatActivity() {
      */
     private fun handleTaskerRunIntent(intent: Intent?) {
         val profileId = intent?.getStringExtra(
-            sh.haven.app.tasker.TaskerFireReceiver.EXTRA_RUN_PROFILE_ID,
+            com.mekki.haven.tasker.TaskerFireReceiver.EXTRA_RUN_PROFILE_ID,
         ) ?: return
         val command = intent.getStringExtra(
-            sh.haven.app.tasker.TaskerFireReceiver.EXTRA_RUN_COMMAND,
+            com.mekki.haven.tasker.TaskerFireReceiver.EXTRA_RUN_COMMAND,
         ) ?: return
-        intent.removeExtra(sh.haven.app.tasker.TaskerFireReceiver.EXTRA_RUN_PROFILE_ID)
-        intent.removeExtra(sh.haven.app.tasker.TaskerFireReceiver.EXTRA_RUN_COMMAND)
+        intent.removeExtra(com.mekki.haven.tasker.TaskerFireReceiver.EXTRA_RUN_PROFILE_ID)
+        intent.removeExtra(com.mekki.haven.tasker.TaskerFireReceiver.EXTRA_RUN_COMMAND)
         pendingTaskerRun.value = profileId to command
     }
 
@@ -236,11 +236,11 @@ class MainActivity : AppCompatActivity() {
      * once consumed so a configuration change doesn't relaunch.
      */
     private fun handleAppWindowShortcut(intent: Intent?) {
-        if (intent?.action != sh.haven.app.desktop.AppWindowShortcutManager.ACTION_LAUNCH_APP_WINDOW) return
+        if (intent?.action != com.mekki.haven.desktop.AppWindowShortcutManager.ACTION_LAUNCH_APP_WINDOW) return
         val defId = intent.getStringExtra(
-            sh.haven.app.desktop.AppWindowShortcutManager.EXTRA_APP_WINDOW_ID,
+            com.mekki.haven.desktop.AppWindowShortcutManager.EXTRA_APP_WINDOW_ID,
         ) ?: return
-        intent.removeExtra(sh.haven.app.desktop.AppWindowShortcutManager.EXTRA_APP_WINDOW_ID)
+        intent.removeExtra(com.mekki.haven.desktop.AppWindowShortcutManager.EXTRA_APP_WINDOW_ID)
         Log.d("MainActivity", "launching app window $defId from shortcut")
         MainScope().launch {
             appWindowLauncher.launchById(defId)?.let { userMessageBus.error(it) }
@@ -266,12 +266,12 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Handle the "mail actions awaiting approval" notification tap: the
-     * content intent carries [sh.haven.app.agent.mailrules.MailRuleNotifier]'s
+     * content intent carries [com.mekki.haven.agent.mailrules.MailRuleNotifier]'s
      * action; re-publish onto the UI command bus so HavenNavHost switches to
      * Mail and opens the rules pane's approval queue.
      */
     private fun handleOpenMailRulesIntent(intent: Intent?) {
-        if (intent?.action != sh.haven.app.agent.mailrules.MailRuleNotifier.ACTION_OPEN_MAIL_RULES) return
+        if (intent?.action != com.mekki.haven.agent.mailrules.MailRuleNotifier.ACTION_OPEN_MAIL_RULES) return
         intent.action = null
         agentUiCommandBus.emit(sh.haven.core.data.agent.AgentUiCommand.OpenMailRules)
     }
@@ -475,11 +475,11 @@ class MainActivity : AppCompatActivity() {
      * consumed so a configuration change doesn't replay.
      */
     private fun handleConnectionShortcut(intent: Intent?) {
-        if (intent?.action != sh.haven.app.launcher.LauncherShortcutManager.ACTION_LAUNCH_CONNECTION) return
+        if (intent?.action != com.mekki.haven.launcher.LauncherShortcutManager.ACTION_LAUNCH_CONNECTION) return
         val profileId = intent.getStringExtra(
-            sh.haven.app.launcher.LauncherShortcutManager.EXTRA_CONNECTION_ID,
+            com.mekki.haven.launcher.LauncherShortcutManager.EXTRA_CONNECTION_ID,
         ) ?: return
-        intent.removeExtra(sh.haven.app.launcher.LauncherShortcutManager.EXTRA_CONNECTION_ID)
+        intent.removeExtra(com.mekki.haven.launcher.LauncherShortcutManager.EXTRA_CONNECTION_ID)
         Log.d("MainActivity", "connecting profile $profileId from launcher shortcut")
         MainScope().launch {
             agentUiCommandBus.emit(sh.haven.core.data.agent.AgentUiCommand.ConnectProfile(profileId))
@@ -487,11 +487,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleWorkspaceShortcut(intent: Intent?) {
-        if (intent?.action != sh.haven.app.launcher.LauncherShortcutManager.ACTION_LAUNCH_WORKSPACE) return
+        if (intent?.action != com.mekki.haven.launcher.LauncherShortcutManager.ACTION_LAUNCH_WORKSPACE) return
         val workspaceId = intent.getStringExtra(
-            sh.haven.app.launcher.LauncherShortcutManager.EXTRA_WORKSPACE_ID,
+            com.mekki.haven.launcher.LauncherShortcutManager.EXTRA_WORKSPACE_ID,
         ) ?: return
-        intent.removeExtra(sh.haven.app.launcher.LauncherShortcutManager.EXTRA_WORKSPACE_ID)
+        intent.removeExtra(com.mekki.haven.launcher.LauncherShortcutManager.EXTRA_WORKSPACE_ID)
         Log.d("MainActivity", "launching workspace $workspaceId from shortcut")
         MainScope().launch {
             workspaceLauncher.launch(workspaceId)
@@ -499,7 +499,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleBackupShortcutIntent(intent: Intent?) {
-        if (intent?.action != sh.haven.app.backup.PullBackupShortcutActivity.ACTION_SHOW_BACKUP_PASSWORD_DIALOG) return
+        if (intent?.action != com.mekki.haven.backup.PullBackupShortcutActivity.ACTION_SHOW_BACKUP_PASSWORD_DIALOG) return
         intent.action = null
         agentUiCommandBus.emit(sh.haven.core.data.agent.AgentUiCommand.OpenBackupPasswordDialog)
     }
@@ -660,15 +660,15 @@ class MainActivity : AppCompatActivity() {
                         ConsentHost()
                         // Same top-of-tree pattern: an agent-pushed image or
                         // sound (present_media) floats over the active screen.
-                        sh.haven.app.agent.PresentationHost()
+                        com.mekki.haven.agent.PresentationHost()
                         // Backgrounded app windows dock here as draggable edge
                         // icons; tap restores one to the PresentationHost overlay.
-                        sh.haven.app.agent.EdgeIconDock()
+                        com.mekki.haven.agent.EdgeIconDock()
                         // Same pattern for BIOMETRIC_PROTECTED keystore
                         // fetches — the gate publishes; this host renders
                         // BiometricPrompt; the result resumes the
                         // suspending fetch caller.
-                        sh.haven.app.agent.BiometricGateHost()
+                        com.mekki.haven.agent.BiometricGateHost()
                         // VPN sign-in questions (AnyConnect SMS code / unstored
                         // password) — published by TunnelAuthBroker, possibly
                         // from a background re-login, answered here.

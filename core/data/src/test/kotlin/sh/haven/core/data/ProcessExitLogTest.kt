@@ -20,7 +20,7 @@ class ProcessExitLogTest {
         ts: Long,
         kind: ProcessExitKind = ProcessExitKind.FORCE_STOPPED,
         importance: Int = 125,
-        description: String? = "stop sh.haven.app",
+        description: String? = "stop com.mekki.haven",
     ) = ProcessExitRecord(timestampMs = ts, kind = kind, importance = importance, description = description)
 
     // The case that cracked the daily-driver hunt: force-stop with the
@@ -31,7 +31,7 @@ class ProcessExitLogTest {
             ProcessExitKind.DEBUG_APP_FORCE_STOP,
             classifyProcessExit(
                 ApplicationExitInfo.REASON_USER_REQUESTED,
-                "stop sh.haven.app due to set debug app",
+                "stop com.mekki.haven due to set debug app",
             ),
         )
     }
@@ -42,7 +42,7 @@ class ProcessExitLogTest {
             ProcessExitKind.FORCE_STOPPED,
             classifyProcessExit(
                 ApplicationExitInfo.REASON_USER_REQUESTED,
-                "stop sh.haven.app due to from pid 29753 (com.android.settings)",
+                "stop com.mekki.haven due to from pid 29753 (com.android.settings)",
             ),
         )
     }

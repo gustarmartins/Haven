@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.content.Context
 import dagger.Module
@@ -7,9 +7,9 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
-import sh.haven.app.usb.UmlRecoveryManager
-import sh.haven.app.usb.UsbDriveVmManager
-import sh.haven.app.workspace.WorkspaceLauncher
+import com.mekki.haven.usb.UmlRecoveryManager
+import com.mekki.haven.usb.UsbDriveVmManager
+import com.mekki.haven.workspace.WorkspaceLauncher
 import sh.haven.core.bleserial.BleSerialSessionManager
 import sh.haven.core.btserial.BtSerialSessionManager
 import sh.haven.core.data.agent.AgentUiCommandBus

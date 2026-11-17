@@ -1,4 +1,4 @@
-package sh.haven.app.reticulum
+package com.mekki.haven.reticulum
 
 import network.reticulum.interfaces.local.LocalClientInterface
 import network.reticulum.interfaces.toRef

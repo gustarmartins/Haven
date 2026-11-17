@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -34,7 +34,7 @@ import sh.haven.core.local.proot.PackageFamily
 import sh.haven.core.local.proot.RootfsSource
 import sh.haven.core.mosh.MoshSessionManager
 import sh.haven.core.tunnel.TunnelResolver
-import sh.haven.app.usb.UsbDriveVmManager
+import com.mekki.haven.usb.UsbDriveVmManager
 
 /**
  * #620: tapping "+ <name> (~MB)" in the distro dropdown must NOT start the
@@ -104,7 +104,7 @@ class DesktopViewModelDistroAddConfirmTest {
             appWindowLauncher = mockk(relaxed = true),
             appWindowShortcutManager = mockk(relaxed = true),
             usbDriveVmManager = usbDriveVmManager,
-            umlRecoveryManager = mockk<sh.haven.app.usb.UmlRecoveryManager>(relaxed = true),
+            umlRecoveryManager = mockk<com.mekki.haven.usb.UmlRecoveryManager>(relaxed = true),
             systemVmManager = mockk<SystemVmManager>(relaxed = true),
             umlDesktopManager = umlDesktopManager,
             tlsCertVerifier = mockk(relaxed = true),

@@ -1,4 +1,4 @@
-package sh.haven.app.tasker
+package com.mekki.haven.tasker
 
 import android.app.Activity
 import android.content.Intent
@@ -45,7 +45,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import dagger.hilt.android.AndroidEntryPoint
-import sh.haven.app.R
+import com.mekki.haven.R
 import sh.haven.core.data.db.entities.ConnectionProfile
 import sh.haven.core.data.repository.ConnectionRepository
 import sh.haven.core.ui.theme.HavenTheme

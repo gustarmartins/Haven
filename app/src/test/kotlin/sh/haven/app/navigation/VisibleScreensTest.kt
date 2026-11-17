@@ -1,4 +1,4 @@
-package sh.haven.app.navigation
+package com.mekki.haven.navigation
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

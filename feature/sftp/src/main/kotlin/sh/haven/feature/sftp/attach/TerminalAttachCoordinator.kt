@@ -6,11 +6,14 @@ import android.provider.OpenableColumns
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import sh.haven.core.data.repository.ConnectionRepository
 import sh.haven.core.rclone.RcloneClient
 import sh.haven.core.security.posixShellQuote as shellQuote
@@ -42,6 +45,7 @@ class TerminalAttachCoordinator @Inject constructor(
     private val rcloneClient: RcloneClient,
     private val connectionRepository: ConnectionRepository,
     @ApplicationContext private val appContext: Context,
+    private val notifications: TerminalUploadNotifications,
 ) {
 
     /** One picked file to upload. */
@@ -71,8 +75,24 @@ class TerminalAttachCoordinator @Inject constructor(
         val folderPath: String,
     )
 
-    /** Coarse upload progress, surfaced to the SFTP screen for a snackbar. */
-    data class Progress(val fileName: String, val totalBytes: Long, val transferredBytes: Long)
+    enum class Stage { CONNECTING, PREPARING, UPLOADING, FINISHING }
+
+    /** Actual transport progress, shared by Files, Terminal and notifications. */
+    data class Progress(
+        val fileName: String,
+        val totalBytes: Long,
+        val transferredBytes: Long,
+        val stage: Stage = Stage.UPLOADING,
+        val fileIndex: Int = 1,
+        val fileCount: Int = 1,
+    )
+
+    private val attachMutex = Mutex()
+
+    private fun publish(progress: Progress) {
+        _progress.value = progress
+        notifications.update(progress)
+    }
 
     private val _pendingRequest = MutableStateFlow<AttachRequest?>(null)
     val pendingRequest: StateFlow<AttachRequest?> = _pendingRequest.asStateFlow()
@@ -90,8 +110,8 @@ class TerminalAttachCoordinator @Inject constructor(
     suspend fun attach(
         files: List<AttachFile>,
         initialProfileId: String?,
-    ): String? {
-        if (files.isEmpty()) return null
+    ): String? = attachMutex.withLock {
+        if (files.isEmpty()) return@withLock null
         val deferred = CompletableDeferred<DestinationChoice?>()
         val request = AttachRequest(files, initialProfileId, deferred)
         _pendingRequest.value = request
@@ -99,13 +119,31 @@ class TerminalAttachCoordinator @Inject constructor(
             deferred.await()
         } finally {
             _pendingRequest.value = null
-        } ?: return null
-        val references = files.mapNotNull { file ->
-            runCatching { performUpload(choice, file.fileName, file.sourceUri, file.fileSize) }
-                .onFailure { Log.e(TAG, "Upload failed for ${file.fileName}", it) }
-                .getOrNull()
+        } ?: return@withLock null
+        val references = mutableListOf<String>()
+        var failed = 0
+        try {
+            files.forEachIndexed { index, file ->
+                // Publish before connecting: DNS/authentication can itself be
+                // slow on LTE, and the user has already pressed Upload.
+                publish(Progress(file.fileName, file.fileSize, 0, Stage.CONNECTING, index + 1, files.size))
+                try {
+                    references += performUpload(choice, file.fileName, file.sourceUri, file.fileSize)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    failed++
+                    Log.e(TAG, "Upload failed for ${file.fileName}", error)
+                }
+            }
+            notifications.finish(references.size, failed)
+        } catch (cancelled: CancellationException) {
+            notifications.cancelled()
+            throw cancelled
+        } finally {
+            _progress.value = null
         }
-        return references.takeIf { it.isNotEmpty() }?.joinToString(" ")
+        references.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
     /** Called by the SFTP screen when the user taps "Use this folder". */
@@ -170,13 +208,12 @@ class TerminalAttachCoordinator @Inject constructor(
         val input = appContext.contentResolver.openInputStream(sourceUri)
             ?: error("Cannot read source $sourceUri")
         try {
-            _progress.value = Progress(fileName, fileSize, 0)
             resolution.transport.upload(input, fileSize, destPath) { transferred, total ->
-                _progress.value = Progress(fileName, total, transferred)
+                val stage = if (total >= 0 && transferred >= total) Stage.FINISHING else Stage.UPLOADING
+                _progress.value?.let { publish(it.copy(totalBytes = total, transferredBytes = transferred, stage = stage)) }
             }
         } finally {
             runCatching { input.close() }
-            _progress.value = null
         }
         return shellQuote(destPath)
     }
@@ -193,15 +230,17 @@ class TerminalAttachCoordinator @Inject constructor(
         // backend can address it as <cacheDir>/<fileName>.
         val tempFile = File(appContext.cacheDir, "attach_${System.currentTimeMillis()}_$fileName")
         try {
-            _progress.value = Progress(fileName, fileSize, 0)
+            _progress.value?.let { publish(it.copy(stage = Stage.PREPARING)) }
             appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
                 tempFile.outputStream().use { input.copyTo(it) }
             } ?: error("Cannot read source $sourceUri")
+            // copyFile has no byte callback: remain indeterminate rather than
+            // displaying local staging bytes as network-upload progress.
+            _progress.value?.let { publish(it.copy(stage = Stage.UPLOADING, totalBytes = -1)) }
             rcloneClient.copyFile(tempFile.parent!!, tempFile.name, remote, destPath)
-            _progress.value = Progress(fileName, fileSize, fileSize)
+            _progress.value?.let { publish(it.copy(stage = Stage.FINISHING)) }
         } finally {
             tempFile.delete()
-            _progress.value = null
         }
 
         val supportsLink = runCatching { rcloneClient.getCapabilities(remote).publicLink }

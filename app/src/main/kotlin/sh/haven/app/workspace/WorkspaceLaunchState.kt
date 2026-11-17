@@ -1,4 +1,4 @@
-package sh.haven.app.workspace
+package com.mekki.haven.workspace
 
 import sh.haven.core.data.db.entities.WorkspaceItem
 

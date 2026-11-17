@@ -3367,7 +3367,7 @@ class ConnectionsViewModel @Inject constructor(
      * Establish the AI route carrier for a routed OPENAI profile. SSH
      * mirrors [connectSmb]'s tunnel setup (jump-host auth incl. the
      * password-prompt replay, LOCAL forward on a random port, tunnel lease);
-     * Reticulum mirrors [sh.haven.app.agent.McpTools]'s forward activation.
+     * Reticulum mirrors [com.mekki.haven.agent.McpTools]'s forward activation.
      *
      * Reticulum carriers must already be connected — a forward-only consumer
      * can't keep the RNS stack alive without a session of its own, and

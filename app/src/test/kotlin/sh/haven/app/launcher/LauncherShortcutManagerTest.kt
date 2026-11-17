@@ -1,4 +1,4 @@
-package sh.haven.app.launcher
+package com.mekki.haven.launcher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

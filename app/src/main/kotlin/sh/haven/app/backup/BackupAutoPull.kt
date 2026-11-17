@@ -1,4 +1,4 @@
-package sh.haven.app.backup
+package com.mekki.haven.backup
 
 import android.content.Context
 import android.util.Log
@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import sh.haven.app.R
+import com.mekki.haven.R
 import sh.haven.core.data.backup.BackupSyncManager
 import sh.haven.core.data.db.entities.ConnectionLog
 import sh.haven.core.data.preferences.UserPreferencesRepository

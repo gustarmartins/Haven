@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -103,7 +103,7 @@ import sh.haven.core.local.proot.PackageFamily
 import sh.haven.core.local.uml.UmlDesktopManager
 import sh.haven.core.data.preferences.AppWindowDef
 import sh.haven.feature.connections.R
-import sh.haven.app.R as AppR
+import com.mekki.haven.R as AppR
 
 /**
  * Desktop-tab Manage view (issue #162 Phase 3c). Hosts the distro picker
@@ -2164,11 +2164,11 @@ private fun DesktopManagerSection(
     customBindsFor: (String) -> List<sh.haven.core.local.proot.CustomBind>,
     onSetCustomBinds: (String, List<sh.haven.core.local.proot.CustomBind>) -> Unit,
     onImportRootfs: (String, String, sh.haven.core.local.proot.PackageFamily, String) -> Unit,
-    usbDriveSessions: Map<String, sh.haven.app.usb.UsbDriveVmManager.Status>,
+    usbDriveSessions: Map<String, com.mekki.haven.usb.UsbDriveVmManager.Status>,
     onOpenUsbDrive: () -> Unit,
     onOpenUsbDriveWritable: () -> Unit,
     onCloseUsbDrive: (busid: String) -> Unit,
-    usbLiveSessions: Map<String, sh.haven.app.usb.UmlRecoveryManager.Status>,
+    usbLiveSessions: Map<String, com.mekki.haven.usb.UmlRecoveryManager.Status>,
     onOpenUsbLive: () -> Unit,
     onOpenUsbLiveWritable: () -> Unit,
     onCloseUsbLive: (busid: String) -> Unit,
@@ -2232,7 +2232,7 @@ private fun DesktopManagerSection(
     // owning session's busid + the mount-dir name (e.g. "sdb2").
     var unlockingPartition by remember { mutableStateOf<Pair<String, String>?>(null) }
     val usbDriveActiveCount = usbDriveSessions.values.count {
-        it.phase == sh.haven.app.usb.UsbDriveVmManager.Phase.OPENING || it.phase == sh.haven.app.usb.UsbDriveVmManager.Phase.READY
+        it.phase == com.mekki.haven.usb.UsbDriveVmManager.Phase.OPENING || it.phase == com.mekki.haven.usb.UsbDriveVmManager.Phase.READY
     }
     val usbDriveAtCapacity = usbDriveActiveCount >= sh.haven.core.local.QemuManager.MAX_CONCURRENT_DRIVES
 
@@ -2466,7 +2466,7 @@ private fun DesktopManagerSection(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             when (s.phase) {
-                                sh.haven.app.usb.UsbDriveVmManager.Phase.OPENING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.mekki.haven.usb.UsbDriveVmManager.Phase.OPENING -> Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(8.dp))
                                     Text(
@@ -2474,17 +2474,17 @@ private fun DesktopManagerSection(
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
-                                sh.haven.app.usb.UsbDriveVmManager.Phase.READY -> Text(
+                                com.mekki.haven.usb.UsbDriveVmManager.Phase.READY -> Text(
                                     s.mounts.joinToString(", ").ifBlank { "—" },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                sh.haven.app.usb.UsbDriveVmManager.Phase.ERROR -> Text(
+                                com.mekki.haven.usb.UsbDriveVmManager.Phase.ERROR -> Text(
                                     s.error ?: "Failed",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
-                                sh.haven.app.usb.UsbDriveVmManager.Phase.IDLE -> {}
+                                com.mekki.haven.usb.UsbDriveVmManager.Phase.IDLE -> {}
                             }
                         }
                         TextButton(onClick = { onCloseUsbDrive(busid) }) {
@@ -2519,7 +2519,7 @@ private fun DesktopManagerSection(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             when (s.phase) {
-                                sh.haven.app.usb.UmlRecoveryManager.Phase.OPENING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.mekki.haven.usb.UmlRecoveryManager.Phase.OPENING -> Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(8.dp))
                                     Text(
@@ -2527,7 +2527,7 @@ private fun DesktopManagerSection(
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
-                                sh.haven.app.usb.UmlRecoveryManager.Phase.READY -> Text(
+                                com.mekki.haven.usb.UmlRecoveryManager.Phase.READY -> Text(
                                     stringResource(
                                         if (s.readOnly) AppR.string.app_desktop_usb_live_readonly_note
                                         else AppR.string.app_desktop_usb_live_writable_note,
@@ -2536,12 +2536,12 @@ private fun DesktopManagerSection(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                sh.haven.app.usb.UmlRecoveryManager.Phase.ERROR -> Text(
+                                com.mekki.haven.usb.UmlRecoveryManager.Phase.ERROR -> Text(
                                     s.error ?: "Failed",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
-                                sh.haven.app.usb.UmlRecoveryManager.Phase.IDLE -> {}
+                                com.mekki.haven.usb.UmlRecoveryManager.Phase.IDLE -> {}
                             }
                         }
                         TextButton(onClick = { onCloseUsbLive(busid) }) {

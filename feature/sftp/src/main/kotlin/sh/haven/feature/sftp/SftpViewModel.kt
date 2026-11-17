@@ -4237,7 +4237,7 @@ class SftpViewModel @Inject constructor(
             val pm = appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return
             pasteWakeLock = pm.newWakeLock(
                 android.os.PowerManager.PARTIAL_WAKE_LOCK,
-                "sh.haven.app:paste",
+                "com.mekki.haven:paste",
             ).apply {
                 setReferenceCounted(false)
                 acquire(60 * 60 * 1000L) // 1 hour safety cap; released in finally regardless

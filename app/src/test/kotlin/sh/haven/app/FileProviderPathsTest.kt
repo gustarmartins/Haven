@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,7 +10,7 @@ import java.io.File
  * `<root-path>`. The previous `<root-path name="root" path="."/>` entry
  * let any URI Haven constructed via `FileProvider.getUriForFile` target
  * any file the app process could read — including the Room database
- * with encrypted credentials at `/data/data/sh.haven.app/databases/`.
+ * with encrypted credentials at `/data/data/com.mekki.haven/databases/`.
  *
  * The test reads the source XML directly (no Robolectric needed). It
  * fails if anyone re-introduces `<root-path>` or widens `<files-path>`
@@ -55,7 +55,7 @@ class FileProviderPathsTest {
     @Test
     fun `files-path declarations are narrower than the entire filesDir`() {
         // A bare `<files-path name=".." path="."/>` would expose
-        // /data/data/sh.haven.app/files/, which contains the Tink master
+        // /data/data/com.mekki.haven/files/, which contains the Tink master
         // key reference, DataStore preferences, and the rclone config.
         // Allow only narrowed sub-path declarations like path="proot/".
         val filesPathRegex = Regex("""<files-path[^>]*\bpath\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)

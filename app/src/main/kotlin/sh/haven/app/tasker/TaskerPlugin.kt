@@ -1,4 +1,4 @@
-package sh.haven.app.tasker
+package com.mekki.haven.tasker
 
 import android.content.Intent
 import android.os.Bundle

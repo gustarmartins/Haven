@@ -1,4 +1,4 @@
-package sh.haven.app.backup
+package com.mekki.haven.backup
 
 import dagger.Binds
 import dagger.Module

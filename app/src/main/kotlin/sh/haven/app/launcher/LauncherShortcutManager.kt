@@ -1,4 +1,4 @@
-package sh.haven.app.launcher
+package com.mekki.haven.launcher
 
 import android.content.Context
 import android.content.Intent
@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import sh.haven.app.MainActivity
-import sh.haven.app.R
+import com.mekki.haven.MainActivity
+import com.mekki.haven.R
 import sh.haven.core.data.db.entities.ConnectionProfile
 import sh.haven.core.data.db.entities.WorkspaceProfile
 import sh.haven.core.data.repository.ConnectionRepository
@@ -50,7 +50,7 @@ data class WorkspaceShortcut(
 
 /**
  * Reflects saved connections (#699) and workspaces into Android launcher
- * long-press shortcuts. Started from [sh.haven.app.HavenApp.onCreate] —
+ * long-press shortcuts. Started from [com.mekki.haven.HavenApp.onCreate] —
  * observes both repos and rewrites the dynamic-shortcut set when either
  * changes.
  *

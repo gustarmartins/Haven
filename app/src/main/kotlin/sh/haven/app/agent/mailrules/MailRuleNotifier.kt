@@ -1,4 +1,4 @@
-package sh.haven.app.agent.mailrules
+package com.mekki.haven.agent.mailrules
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,7 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import sh.haven.app.MainActivity
+import com.mekki.haven.MainActivity
 import sh.haven.core.data.db.entities.MailRulePendingAction
 import sh.haven.core.data.repository.MailRuleRepository
 import java.util.concurrent.atomic.AtomicBoolean
@@ -141,13 +141,13 @@ class MailRuleNotifier @Inject constructor(
 
     companion object {
         /** Content-intent action; [MainActivity] re-publishes it as `AgentUiCommand.OpenMailRules`. */
-        const val ACTION_OPEN_MAIL_RULES = "sh.haven.app.action.OPEN_MAIL_RULES"
+        const val ACTION_OPEN_MAIL_RULES = "com.mekki.haven.action.OPEN_MAIL_RULES"
 
         private const val CHANNEL_ID = "mail.rules"
         private const val TAG_PENDING = "mail.rules.pending"
         private const val PENDING_ID = 0
         private const val TAG_RULE_FIRED = "mail.rules.fired"
-        private const val GROUP_RULE_FIRED = "sh.haven.app.MAIL_RULE_FIRED"
+        private const val GROUP_RULE_FIRED = "com.mekki.haven.MAIL_RULE_FIRED"
         /** Ids recycle inside their own tag namespace; the shade never holds this many. */
         private const val FIRED_ID_SPAN = 200
         private const val INBOX_LINES = 5

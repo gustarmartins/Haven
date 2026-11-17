@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import android.app.Activity
 import android.content.Context

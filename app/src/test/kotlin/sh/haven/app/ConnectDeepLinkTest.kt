@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

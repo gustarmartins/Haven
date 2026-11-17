@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4

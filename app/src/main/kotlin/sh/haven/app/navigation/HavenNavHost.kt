@@ -1,4 +1,4 @@
-package sh.haven.app.navigation
+package com.mekki.haven.navigation
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -80,7 +80,7 @@ import sh.haven.core.data.preferences.UserPreferencesRepository
 import sh.haven.core.data.repository.ConnectionRepository
 import androidx.activity.compose.LocalActivity
 import androidx.hilt.navigation.compose.hiltViewModel
-import sh.haven.app.desktop.DesktopViewModel
+import com.mekki.haven.desktop.DesktopViewModel
 import sh.haven.feature.connections.AGENT_ACTIVE_WINDOW_MS
 import sh.haven.feature.connections.ConnectionsScreen
 import sh.haven.feature.connections.ConnectionsViewModel
@@ -661,17 +661,9 @@ fun HavenNavHost(
     val pagerContent: @Composable (Modifier) -> Unit = { modifier ->
         HorizontalPager(
             state = pagerState,
-            // The Terminal and SFTP pages drive the pager themselves through
-            // pagerSwipeOverride (so they can co-exist with the terminal's own
-            // gestures and SFTP's flick-to-navigate-up). Disable the pager's
-            // BUILT-IN scrollable on those pages so it can't also move the
-            // pager — otherwise two controllers fight: the override scrolls a
-            // little while the built-in flings the pager a couple of pages on,
-            // leaving the page and the nav selection inconsistent. The
-            // built-in stays enabled on the other pages (Connections/Desktop/
-            // Keys/Settings), which have no override and rely on it.
-            userScrollEnabled = !desktopFullscreen && !terminalFullscreen && !desktopConnected && !terminalSelectionActive && !sftpEditorOpen && !sftpImageToolOpen &&
-                selectedScreen != Screen.Terminal && selectedScreen != Screen.Sftp,
+            // Navigate with the explicit tabs. A terminal selection drag must
+            // never turn into app navigation, including before selection latches.
+            userScrollEnabled = false,
             modifier = modifier.nestedScroll(consumeHorizontalNestedScroll),
         ) { page ->
             // While the Terminal pane is showing, the root Scaffold paints the
@@ -741,7 +733,7 @@ fun HavenNavHost(
                         }
                     },
                     onNavigateToAgentActivity = { showAgentActivityOverlay = true },
-                    workspaceSection = { sh.haven.app.workspace.ui.WorkspaceSection() },
+                    workspaceSection = { com.mekki.haven.workspace.ui.WorkspaceSection() },
                 )
                 Screen.Terminal -> {
                     TerminalScreen(
@@ -830,12 +822,8 @@ fun HavenNavHost(
                                 requestScreen(Screen.Sftp)
                             }
                         },
-                        terminalModifier = Modifier.pagerSwipeOverride(
-                            pagerState, coroutineScope,
-                            isSelectionActive = { terminalSelectionActive || terminalReorderMode || terminalSwipeArrowsActive },
-                            onSwipeActiveChange = { isUserSwiping = it },
-                            onAdoptPage = { page -> screens.getOrNull(page)?.let { requestScreen(it) } },
-                        ),
+                        // Explicit navigation only: long-press/selection belongs to the terminal.
+                        terminalModifier = Modifier,
                     )
                     // Clear pending IDs after the terminal has had a chance to consume them.
                     // Use a small delay to avoid cancelling the LaunchedEffect in TerminalScreen
@@ -924,6 +912,7 @@ fun HavenNavHost(
                         .pagerSwipeOverride(
                             pagerState = pagerState,
                             scope = coroutineScope,
+                            allowPageSwitch = false,
                             isSelectionActive = { sftpSelectedPaths.isNotEmpty() || sftpEditorOpen || sftpImageToolOpen },
                             onSwipeActiveChange = { isUserSwiping = it },
                             onAdoptPage = { page -> screens.getOrNull(page)?.let { requestScreen(it) } },
@@ -1250,7 +1239,7 @@ fun HavenNavHost(
 }
 
 /**
- * Always-composed bridge that keeps the projected [sh.haven.app.desktop.DesktopTab]
+ * Always-composed bridge that keeps the projected [com.mekki.haven.desktop.DesktopTab]
  * streaming frames and cursor state to [sh.haven.core.ui.ExternalDisplayProjectionController]
  * when the user exits fullscreen mode and switches to other tabs (`Terminal`,
  * `Connections`, `SFTP`, `Settings`, `Desktop -> Manage`, or another desktop tab) (#790).
@@ -1264,7 +1253,7 @@ private fun DesktopExternalDisplaySync(
     val tabs by desktopViewModel.tabs.collectAsState()
     val activeTab by desktopViewModel.activeTab.collectAsState()
     val bitmapTabs = remember(tabs) {
-        tabs.filter { it !is sh.haven.app.desktop.DesktopTab.Wayland }
+        tabs.filter { it !is com.mekki.haven.desktop.DesktopTab.Wayland }
     }
     val validKeys = remember(bitmapTabs) { bitmapTabs.map { it.id }.toSet() }
     val activeKey = controller.activeSessionKey
@@ -1294,21 +1283,21 @@ private fun DesktopExternalDisplaySync(
         val connected by projectedTab.connected.collectAsState()
         val frame by projectedTab.frame.collectAsState()
         val frameSeq = when (projectedTab) {
-            is sh.haven.app.desktop.DesktopTab.Rdp -> projectedTab.frameSeq.collectAsState().value
-            is sh.haven.app.desktop.DesktopTab.Spice -> projectedTab.frameSeq.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Rdp -> projectedTab.frameSeq.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Spice -> projectedTab.frameSeq.collectAsState().value
             else -> 0L
         }
         val cursor = when (projectedTab) {
-            is sh.haven.app.desktop.DesktopTab.Vnc -> projectedTab.cursor.collectAsState().value
-            is sh.haven.app.desktop.DesktopTab.Rdp -> projectedTab.cursor.collectAsState().value
-            is sh.haven.app.desktop.DesktopTab.Spice -> projectedTab.cursor.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Vnc -> projectedTab.cursor.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Rdp -> projectedTab.cursor.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Spice -> projectedTab.cursor.collectAsState().value
             else -> null
         }
         val pointerPos = when (projectedTab) {
-            is sh.haven.app.desktop.DesktopTab.Vnc -> projectedTab.pointerPos.collectAsState().value
-            is sh.haven.app.desktop.DesktopTab.Rdp -> projectedTab.pointerPos.collectAsState().value
-            is sh.haven.app.desktop.DesktopTab.Spice -> projectedTab.pointerPos.collectAsState().value
-            is sh.haven.app.desktop.DesktopTab.Glkvm -> projectedTab.pointerPos.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Vnc -> projectedTab.pointerPos.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Rdp -> projectedTab.pointerPos.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Spice -> projectedTab.pointerPos.collectAsState().value
+            is com.mekki.haven.desktop.DesktopTab.Glkvm -> projectedTab.pointerPos.collectAsState().value
             else -> 0 to 0
         }
 
@@ -1330,7 +1319,7 @@ private fun DesktopExternalDisplaySync(
                     cursor = cursor,
                     pointerX = pointerPos.first,
                     pointerY = pointerPos.second,
-                    showCursor = !(projectedTab is sh.haven.app.desktop.DesktopTab.Rdp && inputMode == "TOUCHSCREEN"),
+                    showCursor = !(projectedTab is com.mekki.haven.desktop.DesktopTab.Rdp && inputMode == "TOUCHSCREEN"),
                     showFallbackCursor = false,
                     coverFill = false,
                 )
@@ -1414,6 +1403,7 @@ internal fun visibleScreens(
 private fun Modifier.pagerSwipeOverride(
     pagerState: PagerState,
     scope: CoroutineScope,
+    allowPageSwitch: Boolean = true,
     isSelectionActive: () -> Boolean = { false },
     /**
      * Called with true when a horizontal swipe starts driving the pager and
@@ -1504,12 +1494,22 @@ private fun Modifier.pagerSwipeOverride(
                 if (isSelectionActive()) {
                     // Selection activated mid-swipe — snap back after the loop.
                     selectionInterrupted = true
-                } else {
+                } else if (allowPageSwitch) {
                     beginSwipe()
                     pagerState.dispatchRawDelta(-delta.x)
                 }
             }
         } while (change?.pressed == true)
+
+        if (!allowPageSwitch) {
+            // Keep the Files "navigate up" flick without ever moving or
+            // re-selecting an app page, even if explicit navigation races it.
+            if (isHorizontal && !selectionInterrupted && !isSelectionActive() &&
+                abs(velocityTracker.calculateVelocity().x) >= flickVelocityPx) {
+                onFlick(totalX > 0)
+            }
+            return@awaitEachGesture
+        }
 
         if (isHorizontal && !selectionInterrupted && !isSelectionActive()) {
             // Release decision — fast flick first (per-page hook gets a

@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import android.database.Cursor
 import android.database.MatrixCursor

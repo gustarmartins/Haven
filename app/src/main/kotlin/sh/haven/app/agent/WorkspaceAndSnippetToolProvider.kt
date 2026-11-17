@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -6,7 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import sh.haven.app.workspace.WorkspaceLauncher
+import com.mekki.haven.workspace.WorkspaceLauncher
 import sh.haven.core.data.agent.ConsentLevel
 import sh.haven.core.data.preferences.SnippetOps
 import sh.haven.core.data.preferences.ToolbarItem

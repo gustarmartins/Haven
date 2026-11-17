@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import io.mockk.every
 import io.mockk.mockk
@@ -226,7 +226,7 @@ class RemoteDesktopSessionTest {
                 clipboard = {},
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),
@@ -258,7 +258,7 @@ class RemoteDesktopSessionTest {
                 sendKey = { code, pressed -> keys.add(code to pressed) },
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),
@@ -304,7 +304,7 @@ class RemoteDesktopSessionTest {
                 },
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),
@@ -334,7 +334,7 @@ class RemoteDesktopSessionTest {
                 clipboard = { _ -> },
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),
@@ -417,7 +417,7 @@ class RemoteDesktopSessionTest {
                 clipboard = { _ -> },
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),
@@ -495,7 +495,7 @@ class RemoteDesktopSessionTest {
                 clipboard = { _ -> },
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),
@@ -586,7 +586,7 @@ class RemoteDesktopSessionTest {
                 clipboard = null,
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),
@@ -615,7 +615,7 @@ class RemoteDesktopSessionTest {
                 sendKey = { code, pressed -> events.add(code to pressed) },
             ),
         )
-        val provider = sh.haven.app.agent.DesktopToolProvider(
+        val provider = com.mekki.haven.agent.DesktopToolProvider(
             ctx = mockk(relaxed = true),
             desktopSessionRegistry = registry,
             localSessionManager = mockk(relaxed = true),

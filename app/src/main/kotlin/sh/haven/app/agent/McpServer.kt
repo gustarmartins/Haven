@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -210,7 +210,7 @@ class McpServer @Inject constructor(
         agentUiCommandBus: sh.haven.core.data.agent.AgentUiCommandBus,
         transportSelector: sh.haven.feature.sftp.transport.TransportSelector,
         workspaceRepository: sh.haven.core.data.repository.WorkspaceRepository,
-        workspaceLauncher: sh.haven.app.workspace.WorkspaceLauncher,
+        workspaceLauncher: com.mekki.haven.workspace.WorkspaceLauncher,
         tunnelConfigRepository: sh.haven.core.data.repository.TunnelConfigRepository,
         tunnelManager: sh.haven.core.tunnel.TunnelManager,
         terminalSessionRegistry: sh.haven.feature.terminal.agent.TerminalSessionRegistry,
@@ -220,7 +220,7 @@ class McpServer @Inject constructor(
         servedFileTracker: sh.haven.core.data.agent.ServedFileTracker,
         syncProfileRepository: sh.haven.core.data.repository.SyncProfileRepository,
         mailRuleRepository: sh.haven.core.data.repository.MailRuleRepository,
-        mailWatchManager: sh.haven.app.agent.mailrules.MailWatchManager,
+        mailWatchManager: com.mekki.haven.agent.mailrules.MailWatchManager,
         agentActivityHolder: sh.haven.core.data.agent.AgentActivityHolder,
         terminalInputQueue: TerminalInputQueue,
         prootInstallLogRepository: sh.haven.core.data.repository.ProotInstallLogRepository,
@@ -234,8 +234,8 @@ class McpServer @Inject constructor(
         usbBroker: sh.haven.core.usb.UsbBroker,
         usbIpServer: sh.haven.core.usb.UsbIpServer,
         usbRedirServer: sh.haven.core.usb.UsbRedirServer = sh.haven.core.usb.UsbRedirServer(usbBroker),
-        usbDriveVmManager: sh.haven.app.usb.UsbDriveVmManager,
-        umlRecoveryManager: sh.haven.app.usb.UmlRecoveryManager,
+        usbDriveVmManager: com.mekki.haven.usb.UsbDriveVmManager,
+        umlRecoveryManager: com.mekki.haven.usb.UmlRecoveryManager,
         presentationManager: sh.haven.core.data.agent.AgentPresentationManager,
         mcpStatusHolder: sh.haven.core.data.agent.McpStatusHolder,
         mcpTunnelManager: McpTunnelManager,
@@ -1650,7 +1650,7 @@ class McpServer @Inject constructor(
         put("protocolVersion", "2025-06-18")
         put("serverInfo", JSONObject().apply {
             put("name", "haven-agent")
-            put("version", sh.haven.app.BuildConfig.VERSION_NAME)
+            put("version", com.mekki.haven.BuildConfig.VERSION_NAME)
         })
         put("capabilities", JSONObject().apply {
             put("tools", JSONObject().apply {

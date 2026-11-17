@@ -1,4 +1,4 @@
-package sh.haven.app.workspace.ui
+package com.mekki.haven.workspace.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,9 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import sh.haven.app.R
-import sh.haven.app.workspace.CapturedDraft
-import sh.haven.app.workspace.WorkspaceViewModel
+import com.mekki.haven.R
+import com.mekki.haven.workspace.CapturedDraft
+import com.mekki.haven.workspace.WorkspaceViewModel
 import sh.haven.core.data.db.entities.WorkspaceItem
 import sh.haven.core.data.db.entities.WorkspaceProfile
 

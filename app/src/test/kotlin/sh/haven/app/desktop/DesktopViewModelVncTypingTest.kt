@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import io.mockk.coEvery
 import io.mockk.every
@@ -27,7 +27,7 @@ import sh.haven.core.local.proot.PackageFamily
 import sh.haven.core.local.proot.RootfsSource
 import sh.haven.core.local.uml.UmlDesktopManager
 import sh.haven.core.vnc.VncClient
-import sh.haven.app.usb.UsbDriveVmManager
+import com.mekki.haven.usb.UsbDriveVmManager
 
 /**
  * #700: VNC typing must not push the typed text to the remote clipboard.
@@ -80,7 +80,7 @@ class DesktopViewModelVncTypingTest {
             appWindowLauncher = mockk(relaxed = true),
             appWindowShortcutManager = mockk(relaxed = true),
             usbDriveVmManager = usbDriveVmManager,
-            umlRecoveryManager = mockk<sh.haven.app.usb.UmlRecoveryManager>(relaxed = true),
+            umlRecoveryManager = mockk<com.mekki.haven.usb.UmlRecoveryManager>(relaxed = true),
             systemVmManager = mockk<SystemVmManager>(relaxed = true),
             umlDesktopManager = umlDesktopManager,
             tlsCertVerifier = mockk(relaxed = true),

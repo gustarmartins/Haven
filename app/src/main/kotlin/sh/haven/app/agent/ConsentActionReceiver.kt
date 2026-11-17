@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -14,7 +14,7 @@ import javax.inject.Inject
 
 /**
  * Handles the **Allow / Deny** action buttons on the backgrounded-consent
- * notification (raised by [sh.haven.app.HavenApp] from
+ * notification (raised by [com.mekki.haven.HavenApp] from
  * [AgentConsentManager.blockedWhileBackground]).
  *
  * The original tool call already failed closed (instant DENY) — the consent
@@ -60,8 +60,8 @@ class ConsentActionReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "ConsentAction"
-        const val ACTION_ALLOW = "sh.haven.app.agent.CONSENT_ALLOW"
-        const val ACTION_DENY = "sh.haven.app.agent.CONSENT_DENY"
+        const val ACTION_ALLOW = "com.mekki.haven.agent.CONSENT_ALLOW"
+        const val ACTION_DENY = "com.mekki.haven.agent.CONSENT_DENY"
         const val EXTRA_CLIENT = "consent_client"
         const val EXTRA_TOOL = "consent_tool"
         const val EXTRA_NOTIF_ID = "consent_notif_id"

@@ -1,4 +1,4 @@
-package sh.haven.app.backup
+package com.mekki.haven.backup
 
 import android.content.Intent
 import android.os.Bundle
@@ -12,7 +12,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import sh.haven.app.MainActivity
+import com.mekki.haven.MainActivity
 import sh.haven.core.data.preferences.UserPreferencesRepository
 import javax.inject.Inject
 
@@ -29,7 +29,7 @@ class PullBackupShortcutActivity : ComponentActivity() {
             val passphrase = preferencesRepository.backupSyncPassphrase()
             if (!passphrase.isNullOrEmpty()) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(applicationContext, getString(sh.haven.app.R.string.backup_pull_started), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(applicationContext, getString(com.mekki.haven.R.string.backup_pull_started), Toast.LENGTH_SHORT).show()
                 }
                 val request = OneTimeWorkRequestBuilder<BackupAutoPullWorker>()
                     .setInputData(workDataOf("is_manual" to true))
@@ -37,7 +37,7 @@ class PullBackupShortcutActivity : ComponentActivity() {
                 WorkManager.getInstance(applicationContext).enqueue(request)
             } else {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(applicationContext, getString(sh.haven.app.R.string.backup_pull_no_password), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(applicationContext, getString(com.mekki.haven.R.string.backup_pull_no_password), Toast.LENGTH_SHORT).show()
                 }
                 val intent = Intent(applicationContext, MainActivity::class.java).apply {
                     action = ACTION_SHOW_BACKUP_PASSWORD_DIALOG
@@ -50,6 +50,6 @@ class PullBackupShortcutActivity : ComponentActivity() {
     }
 
     companion object {
-        const val ACTION_SHOW_BACKUP_PASSWORD_DIALOG = "sh.haven.app.ACTION_SHOW_BACKUP_PASSWORD_DIALOG"
+        const val ACTION_SHOW_BACKUP_PASSWORD_DIALOG = "com.mekki.haven.ACTION_SHOW_BACKUP_PASSWORD_DIALOG"
     }
 }

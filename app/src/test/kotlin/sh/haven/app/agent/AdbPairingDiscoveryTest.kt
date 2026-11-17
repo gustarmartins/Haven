@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo

@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.content.Context
 import io.mockk.every
@@ -24,7 +24,7 @@ class SensesToolProviderTest {
     private fun newProvider(grant: (String) -> String? = { "shizuku unavailable" }) =
         SensesToolProvider(
             context = mockk<Context>(relaxed = true) {
-                every { packageName } returns "sh.haven.app"
+                every { packageName } returns "com.mekki.haven"
             },
             shizukuGrant = grant,
         )
@@ -144,7 +144,7 @@ class SensesToolProviderTest {
         // No sensors at all: the provider must fail with a McpError naming
         // availability, not return an empty reading set as success.
         val ctx = mockk<Context>(relaxed = true) {
-            every { packageName } returns "sh.haven.app"
+            every { packageName } returns "com.mekki.haven"
             every { getSystemService(Context.SENSOR_SERVICE) } returns mockk<android.hardware.SensorManager> {
                 every { getDefaultSensor(any()) } returns null
             }

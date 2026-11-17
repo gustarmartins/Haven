@@ -1,4 +1,4 @@
-package sh.haven.app.navigation
+package com.mekki.haven.navigation
 
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.SharedFlow
 /**
  * Singleton channel for debug-build navigation requests.
  *
- * The debug-only [sh.haven.app.debug.DebugReceiver] emits route names here;
+ * The debug-only [com.mekki.haven.debug.DebugReceiver] emits route names here;
  * [HavenNavHost] collects them and scrolls the pager. In release builds nothing
  * ever emits, so the collector is effectively a no-op.
  */

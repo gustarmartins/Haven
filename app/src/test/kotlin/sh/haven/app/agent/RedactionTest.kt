@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -115,7 +115,7 @@ class RedactionTest {
     fun `realistic upload_file_to_sftp args pass through cleanly`() {
         val args = JSONObject()
             .put("profileId", "ssh-prod")
-            .put("localPath", "/data/data/sh.haven.app/cache/agent/x.bin")
+            .put("localPath", "/data/data/com.mekki.haven/cache/agent/x.bin")
             .put("remotePath", "/var/spool/incoming/x.bin")
 
         val out = redactJson(args)

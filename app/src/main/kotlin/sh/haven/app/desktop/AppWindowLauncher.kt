@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first

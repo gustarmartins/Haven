@@ -11,15 +11,15 @@ class ProotStorageBindTest {
 
     @Test
     fun `resolveAndroidUserId extracts user id from data user path`() {
-        assertEquals(0, resolveAndroidUserId(filesDirPath = "/data/user/0/sh.haven.app/files", uid = 10234))
-        assertEquals(11, resolveAndroidUserId(filesDirPath = "/data/user/11/sh.haven.app/files", uid = 10234))
-        assertEquals(10, resolveAndroidUserId(filesDirPath = "/data/user_de/10/sh.haven.app/files", uid = null))
+        assertEquals(0, resolveAndroidUserId(filesDirPath = "/data/user/0/com.mekki.haven/files", uid = 10234))
+        assertEquals(11, resolveAndroidUserId(filesDirPath = "/data/user/11/com.mekki.haven/files", uid = 10234))
+        assertEquals(10, resolveAndroidUserId(filesDirPath = "/data/user_de/10/com.mekki.haven/files", uid = null))
     }
 
     @Test
     fun `resolveAndroidUserId falls back to uid division when filesDir is legacy or absent`() {
-        assertEquals(0, resolveAndroidUserId(filesDirPath = "/data/data/sh.haven.app/files", uid = 10234))
-        assertEquals(11, resolveAndroidUserId(filesDirPath = "/data/data/sh.haven.app/files", uid = 1110234))
+        assertEquals(0, resolveAndroidUserId(filesDirPath = "/data/data/com.mekki.haven/files", uid = 10234))
+        assertEquals(11, resolveAndroidUserId(filesDirPath = "/data/data/com.mekki.haven/files", uid = 1110234))
         assertEquals(11, resolveAndroidUserId(filesDirPath = null, uid = 1110234))
         assertEquals(0, resolveAndroidUserId(filesDirPath = null, uid = null))
     }
@@ -30,7 +30,7 @@ class ProotStorageBindTest {
             "/storage/emulated/0",
             resolveUserEmulatedStoragePath(
                 envExternalStoragePath = "/storage/emulated/0",
-                filesDirPath = "/data/user/0/sh.haven.app/files",
+                filesDirPath = "/data/user/0/com.mekki.haven/files",
                 uid = 10234,
             ),
         )
@@ -38,7 +38,7 @@ class ProotStorageBindTest {
             "/storage/emulated/11",
             resolveUserEmulatedStoragePath(
                 envExternalStoragePath = "/storage/emulated/11",
-                filesDirPath = "/data/user/11/sh.haven.app/files",
+                filesDirPath = "/data/user/11/com.mekki.haven/files",
                 uid = 1110234,
             ),
         )
@@ -48,7 +48,7 @@ class ProotStorageBindTest {
             "/storage/emulated/11",
             resolveUserEmulatedStoragePath(
                 envExternalStoragePath = "/storage/emulated/0",
-                filesDirPath = "/data/user/11/sh.haven.app/files",
+                filesDirPath = "/data/user/11/com.mekki.haven/files",
                 uid = 1110234,
             ),
         )

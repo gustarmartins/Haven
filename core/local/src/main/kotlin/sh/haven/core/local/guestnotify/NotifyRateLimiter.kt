@@ -10,7 +10,7 @@ package sh.haven.core.local.guestnotify
  * "rate limited" and counts them) rather than queued.
  *
  * Pure class with an injectable millisecond clock, so JVM tests drive it without
- * sleeping (the [sh.haven.app.agent.NmeaFanOut] purity idiom). Thread-safe: the
+ * sleeping (the [com.mekki.haven.agent.NmeaFanOut] purity idiom). Thread-safe: the
  * server's per-connection threads call [tryAcquire] concurrently.
  */
 class NotifyRateLimiter(

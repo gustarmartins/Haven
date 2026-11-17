@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import android.graphics.Bitmap
 import android.util.Log
@@ -87,8 +87,8 @@ class DesktopViewModel @Inject constructor(
     private val presentationManager: sh.haven.core.data.agent.AgentPresentationManager,
     private val appWindowLauncher: AppWindowLauncher,
     private val appWindowShortcutManager: AppWindowShortcutManager,
-    private val usbDriveVmManager: sh.haven.app.usb.UsbDriveVmManager,
-    private val umlRecoveryManager: sh.haven.app.usb.UmlRecoveryManager,
+    private val usbDriveVmManager: com.mekki.haven.usb.UsbDriveVmManager,
+    private val umlRecoveryManager: com.mekki.haven.usb.UmlRecoveryManager,
     private val systemVmManager: sh.haven.core.local.SystemVmManager,
     private val umlDesktopManager: sh.haven.core.local.uml.UmlDesktopManager,
     private val tlsCertVerifier: sh.haven.core.data.agent.TlsCertVerifier,
@@ -1403,7 +1403,7 @@ class DesktopViewModel @Inject constructor(
 
     // --- "Open USB drive" in a VM (#287) — keyed by busid, up to
     // QemuManager.MAX_CONCURRENT_DRIVES concurrently OPENING/READY.
-    val usbDriveSessions: StateFlow<Map<String, sh.haven.app.usb.UsbDriveVmManager.Status>> = usbDriveVmManager.sessions
+    val usbDriveSessions: StateFlow<Map<String, com.mekki.haven.usb.UsbDriveVmManager.Status>> = usbDriveVmManager.sessions
 
     // Whether the persistent USB-helper appliance is provisioned (drives the
     // "Delete USB helper Linux" menu item; the appliance is kept across opens).
@@ -1421,9 +1421,9 @@ class DesktopViewModel @Inject constructor(
                 byBusid.forEach { (busid, s) ->
                     if (s.phase != last[busid]) {
                         when (s.phase) {
-                            sh.haven.app.usb.UsbDriveVmManager.Phase.READY ->
+                            com.mekki.haven.usb.UsbDriveVmManager.Phase.READY ->
                                 _userMessages.emit("USB drive mounted — opening it in Files.")
-                            sh.haven.app.usb.UsbDriveVmManager.Phase.ERROR ->
+                            com.mekki.haven.usb.UsbDriveVmManager.Phase.ERROR ->
                                 _userMessages.emit("Couldn't open USB drive: ${s.error ?: "VM failed to start"}")
                             else -> {}
                         }
@@ -1470,7 +1470,7 @@ class DesktopViewModel @Inject constructor(
     data class UsbRouteChoice(
         val deviceName: String,
         val productName: String?,
-        val match: sh.haven.app.usb.UsbMountMatch,
+        val match: com.mekki.haven.usb.UsbMountMatch,
         val writable: Boolean,
     )
     private val _usbRouteChoice = MutableStateFlow<UsbRouteChoice?>(null)
@@ -1486,7 +1486,7 @@ class DesktopViewModel @Inject constructor(
             try {
                 usbDriveVmManager.open(deviceName, writable)
                 _userMessages.emit("Opening the USB drive in a Linux VM — this can take a few minutes; progress is shown below.")
-            } catch (e: sh.haven.app.usb.UsbDriveVmManager.UsbVmException) {
+            } catch (e: com.mekki.haven.usb.UsbDriveVmManager.UsbVmException) {
                 _userMessages.emit(e.message ?: "Couldn't open USB drive")
             }
         }
@@ -1520,7 +1520,7 @@ class DesktopViewModel @Inject constructor(
         viewModelScope.launch {
             val match = try {
                 usbDriveVmManager.androidMount(deviceName)
-            } catch (e: sh.haven.app.usb.UsbDriveVmManager.UsbVmException) {
+            } catch (e: com.mekki.haven.usb.UsbDriveVmManager.UsbVmException) {
                 _userMessages.emit(e.message ?: "Couldn't open USB drive")
                 return@launch
             }
@@ -1547,7 +1547,7 @@ class DesktopViewModel @Inject constructor(
     // Same drive set as the VM route, but the card is served raw over NBD to a
     // UML guest that boots in seconds — ddrescue work, no filesystem mounting.
 
-    val usbLiveSessions: StateFlow<Map<String, sh.haven.app.usb.UmlRecoveryManager.Status>> = umlRecoveryManager.sessions
+    val usbLiveSessions: StateFlow<Map<String, com.mekki.haven.usb.UmlRecoveryManager.Status>> = umlRecoveryManager.sessions
 
     fun openUsbDriveLive(deviceName: String? = null, writable: Boolean = false) {
         if (deviceName == null) {
@@ -1562,7 +1562,7 @@ class DesktopViewModel @Inject constructor(
             try {
                 umlRecoveryManager.open(deviceName, writable)
                 _userMessages.emit("Attaching the card live — open the \"USB: … (live)\" connection for the rescue console.")
-            } catch (e: sh.haven.app.usb.UmlRecoveryManager.UmlRecoveryException) {
+            } catch (e: com.mekki.haven.usb.UmlRecoveryManager.UmlRecoveryException) {
                 _userMessages.emit(e.message ?: "Couldn't open the card live")
             }
         }
@@ -1581,7 +1581,7 @@ class DesktopViewModel @Inject constructor(
             try {
                 usbDriveVmManager.unlockPartition(busid, devicePath, passphrase)
                 _userMessages.emit("Partition unlocked.")
-            } catch (e: sh.haven.app.usb.UsbDriveVmManager.UsbVmException) {
+            } catch (e: com.mekki.haven.usb.UsbDriveVmManager.UsbVmException) {
                 _userMessages.emit(e.message ?: "Couldn't unlock the partition")
             }
         }

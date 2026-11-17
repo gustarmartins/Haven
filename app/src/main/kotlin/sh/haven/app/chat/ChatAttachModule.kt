@@ -1,4 +1,4 @@
-package sh.haven.app.chat
+package com.mekki.haven.chat
 
 import dagger.Binds
 import dagger.Module

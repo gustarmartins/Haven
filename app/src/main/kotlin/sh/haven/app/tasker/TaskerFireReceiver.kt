@@ -1,4 +1,4 @@
-package sh.haven.app.tasker
+package com.mekki.haven.tasker
 
 import android.app.Activity
 import android.app.NotificationChannel
@@ -18,8 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import sh.haven.app.R
-import sh.haven.app.agent.HeadlessSshExec
+import com.mekki.haven.R
+import com.mekki.haven.agent.HeadlessSshExec
 import javax.inject.Inject
 
 /**
@@ -145,14 +145,14 @@ class TaskerFireReceiver : BroadcastReceiver() {
 
     /**
      * Overlay mode's BAL-safe entry point: a heads-up tap-to-watch notification
-     * whose [PendingIntent] foregrounds [sh.haven.app.MainActivity] with the
+     * whose [PendingIntent] foregrounds [com.mekki.haven.MainActivity] with the
      * profile + command. The user's tap carries the activity-start privilege
      * BAL denies us, so MainActivity (now foreground) can connect and stream
      * the command into a visible terminal.
      */
     private fun postWatchNotification(context: Context, profileId: String, label: String, command: String) {
         ensureChannel(context, WATCH_CHANNEL_ID, NotificationManager.IMPORTANCE_HIGH)
-        val tapIntent = Intent(context, sh.haven.app.MainActivity::class.java).apply {
+        val tapIntent = Intent(context, com.mekki.haven.MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_RUN_PROFILE_ID, profileId)
             putExtra(EXTRA_RUN_COMMAND, command)

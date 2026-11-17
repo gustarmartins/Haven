@@ -1,4 +1,4 @@
-package sh.haven.app.agent.mailrules
+package com.mekki.haven.agent.mailrules
 
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope

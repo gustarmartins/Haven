@@ -152,7 +152,7 @@
              runs. Both must be exported so the host can reach them; the
              receiver validates the config bundle before acting. -->
         <activity
-            android:name="sh.haven.app.tasker.TaskerEditActivity"
+            android:name="com.mekki.haven.tasker.TaskerEditActivity"
             android:exported="true"
             android:label="@string/tasker_plugin_name"
             android:icon="@mipmap/ic_launcher"
@@ -163,7 +163,7 @@
             </intent-filter>
         </activity>
         <receiver
-            android:name="sh.haven.app.tasker.TaskerFireReceiver"
+            android:name="com.mekki.haven.tasker.TaskerFireReceiver"
             android:exported="true"
             tools:ignore="ExportedReceiver">
             <intent-filter>
@@ -192,7 +192,7 @@
              start_gps_log / start_ntp_service while Haven is backgrounded.
              GpsBroker owns all state; this only paints the notification. -->
         <service
-            android:name="sh.haven.app.agent.GpsLogService"
+            android:name="com.mekki.haven.agent.GpsLogService"
             android:exported="false"
             android:foregroundServiceType="location" />
 
@@ -201,7 +201,7 @@
              consent. BIND_NOTIFICATION_LISTENER_SERVICE is a special grant
              the user flips in Settings (or the tool enables via Shizuku). -->
         <service
-            android:name="sh.haven.app.agent.NotificationMirrorService"
+            android:name="com.mekki.haven.agent.NotificationMirrorService"
             android:exported="false"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.util.Log
 import java.net.DatagramPacket
@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
  * The SNTP responder behind `start_ntp_service`: one UDP socket answering
  * NTPv4 client polls with GPS-disciplined time from [GpsDiscipliner].
  *
- * Binding policy mirrors [sh.haven.app.agent.McpServer] (`bindLan` /
+ * Binding policy mirrors [com.mekki.haven.agent.McpServer] (`bindLan` /
  * `pickLanAddress`): loopback always; with `bindLan = true`, the device's
  * Wi-Fi/Ethernet site-local IPv4 — never 0.0.0.0, so the endpoint can't
  * surface on the mobile (rmnet) interface. UDP/123 is a privileged port on

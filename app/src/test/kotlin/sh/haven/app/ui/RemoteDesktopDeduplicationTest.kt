@@ -1,4 +1,4 @@
-package sh.haven.app.ui
+package com.mekki.haven.ui
 
 import java.io.File
 import org.junit.Assert.assertFalse

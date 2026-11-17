@@ -40,7 +40,7 @@ repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 }
 cd "$repo_root" || exit 1
 
-METADATA_URL="${FDROID_METADATA_URL:-https://gitlab.com/fdroid/fdroiddata/-/raw/master/metadata/sh.haven.app.yml}"
+METADATA_URL="${FDROID_METADATA_URL:-https://gitlab.com/fdroid/fdroiddata/-/raw/master/metadata/com.mekki.haven.yml}"
 
 meta="$(mktemp)"
 trap 'rm -f "$meta"' EXIT
@@ -122,7 +122,7 @@ if missing:
     print("", file=sys.stderr)
     print("  The next checkupdates bot MR inherits this list and will fail with", file=sys.stderr)
     print("  'Non-exist scandelete path'. Get these deleted from the Builds entry in", file=sys.stderr)
-    print("  fdroid/fdroiddata metadata/sh.haven.app.yml — comment on the bot MR with", file=sys.stderr)
+    print("  fdroid/fdroiddata metadata/com.mekki.haven.yml — comment on the bot MR with", file=sys.stderr)
     print("  the exact lines to drop; maintainers can apply it as a suggestion.", file=sys.stderr)
     sys.exit(1)
 

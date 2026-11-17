@@ -461,6 +461,7 @@ class TerminalViewModel @Inject constructor(
         initialProfileId: String?,
     ) {
         if (files.isEmpty()) return
+        val targetSessionId = _tabs.value.getOrNull(_activeTabIndex.value)?.sessionId
         viewModelScope.launch {
             // A local shell has no remote filesystem to upload into, and the
             // Files tab's pick banner refuses local destinations — so passing
@@ -476,7 +477,7 @@ class TerminalViewModel @Inject constructor(
                 files = files,
                 initialProfileId = carrier,
             ) ?: return@launch
-            _pendingAttachInjection.value = payload
+            _pendingAttachInjection.value = AttachInjection(targetSessionId, payload)
         }
     }
 
@@ -495,8 +496,9 @@ class TerminalViewModel @Inject constructor(
     fun consumeScanInjection() { _pendingScanInjection.value = null }
 
     /** Same as [pendingScanInjection], but for the Attach → "Send a file" flow. */
-    private val _pendingAttachInjection = MutableStateFlow<String?>(null)
-    val pendingAttachInjection: StateFlow<String?> = _pendingAttachInjection.asStateFlow()
+    data class AttachInjection(val sessionId: String?, val text: String)
+    private val _pendingAttachInjection = MutableStateFlow<AttachInjection?>(null)
+    val pendingAttachInjection: StateFlow<AttachInjection?> = _pendingAttachInjection.asStateFlow()
     fun consumeAttachInjection() { _pendingAttachInjection.value = null }
 
     /**

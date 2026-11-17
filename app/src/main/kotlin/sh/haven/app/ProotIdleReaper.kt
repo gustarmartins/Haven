@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

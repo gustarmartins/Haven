@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import org.junit.After
 import org.junit.Assert.assertEquals

@@ -1,4 +1,4 @@
-package sh.haven.app.transport
+package com.mekki.haven.transport
 
 import dagger.Lazy
 import dagger.Module

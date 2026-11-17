@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue

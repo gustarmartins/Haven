@@ -1,4 +1,4 @@
-package sh.haven.app.usb
+package com.mekki.haven.usb
 
 import sh.haven.core.data.db.entities.ConnectionProfile
 import sh.haven.core.data.repository.ConnectionPreflight

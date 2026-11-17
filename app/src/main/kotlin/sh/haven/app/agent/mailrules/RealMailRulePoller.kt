@@ -1,4 +1,4 @@
-package sh.haven.app.agent.mailrules
+package com.mekki.haven.agent.mailrules
 
 import sh.haven.core.data.mailrule.MatchableMessage
 import sh.haven.core.mail.MailClient

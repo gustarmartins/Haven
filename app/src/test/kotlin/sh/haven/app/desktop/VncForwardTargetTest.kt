@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

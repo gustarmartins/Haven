@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
  * `haven-notify` request from any guest process that connects, posts an Android
  * notification via [GuestNotifier], and writes back a one-line JSON ack.
  *
- * Direction is the reverse of [sh.haven.app.agent.GpsGuestServer] (guest writes,
+ * Direction is the reverse of [com.mekki.haven.agent.GpsGuestServer] (guest writes,
  * host reads), so the per-connection shape follows `UsbProxyServer.serve()`
  * rather than the GPS fan-out. Transport matches the haven-usb/haven-gps
  * standard: abstract namespace, NOT TCP loopback — only processes sharing

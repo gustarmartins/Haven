@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import io.mockk.coEvery
 import io.mockk.coVerify

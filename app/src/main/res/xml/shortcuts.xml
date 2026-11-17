@@ -6,8 +6,8 @@
         android:icon="@mipmap/ic_launcher"
         android:shortcutShortLabel="@string/shortcut_pull_backup_label">
         <intent
-            android:action="sh.haven.app.ACTION_PULL_BACKUP"
-            android:targetPackage="sh.haven.app"
-            android:targetClass="sh.haven.app.backup.PullBackupShortcutActivity" />
+            android:action="com.mekki.haven.ACTION_PULL_BACKUP"
+            android:targetPackage="com.mekki.haven"
+            android:targetClass="com.mekki.haven.backup.PullBackupShortcutActivity" />
     </shortcut>
 </shortcuts>

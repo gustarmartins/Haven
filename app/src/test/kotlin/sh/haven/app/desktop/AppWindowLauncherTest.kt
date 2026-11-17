@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import io.mockk.Runs
 import io.mockk.coEvery

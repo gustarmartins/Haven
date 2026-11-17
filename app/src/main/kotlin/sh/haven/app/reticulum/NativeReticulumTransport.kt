@@ -1,4 +1,4 @@
-package sh.haven.app.reticulum
+package com.mekki.haven.reticulum
 
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred

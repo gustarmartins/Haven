@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -266,7 +266,7 @@ internal class HavenUiAndPolicyToolProvider(
     private fun restartApp(): JSONObject {
         context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?: throw McpError(-32603, "No launcher activity to relaunch ${context.packageName}")
-        context.startActivity(sh.haven.app.RestartActivity.launchIntent(context))
+        context.startActivity(com.mekki.haven.RestartActivity.launchIntent(context))
         return JSONObject().apply {
             put("restarting", true)
             put(

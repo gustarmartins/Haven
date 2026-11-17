@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import sh.haven.core.mcp.McpError
 import android.app.NotificationChannel
@@ -93,14 +93,14 @@ class McpTools private constructor(
     private val connectionLogRepository: sh.haven.core.data.repository.ConnectionLogRepository,
     private val servedFileTracker: sh.haven.core.data.agent.ServedFileTracker,
     private val mailRuleRepository: sh.haven.core.data.repository.MailRuleRepository,
-    private val mailWatchManager: sh.haven.app.agent.mailrules.MailWatchManager,
+    private val mailWatchManager: com.mekki.haven.agent.mailrules.MailWatchManager,
     private val agentActivityHolder: sh.haven.core.data.agent.AgentActivityHolder,
     private val terminalInputQueue: TerminalInputQueue,
     private val prootInstallLogRepository: sh.haven.core.data.repository.ProotInstallLogRepository,
     private val desktopSessionRegistry: sh.haven.core.data.desktop.DesktopSessionRegistry,
     private val usbBroker: sh.haven.core.usb.UsbBroker,
     private val usbIpServer: sh.haven.core.usb.UsbIpServer,
-    private val usbDriveVmManager: sh.haven.app.usb.UsbDriveVmManager,
+    private val usbDriveVmManager: com.mekki.haven.usb.UsbDriveVmManager,
     private val usbProxyServer: sh.haven.core.usb.UsbProxyServer,
     private val usbRedirServer: sh.haven.core.usb.UsbRedirServer,
     private val notifyBridge: sh.haven.core.local.guestnotify.GuestNotifyBridge,
@@ -139,14 +139,14 @@ class McpTools private constructor(
         connectionLogRepository: sh.haven.core.data.repository.ConnectionLogRepository,
         servedFileTracker: sh.haven.core.data.agent.ServedFileTracker,
         mailRuleRepository: sh.haven.core.data.repository.MailRuleRepository,
-        mailWatchManager: sh.haven.app.agent.mailrules.MailWatchManager,
+        mailWatchManager: com.mekki.haven.agent.mailrules.MailWatchManager,
         agentActivityHolder: sh.haven.core.data.agent.AgentActivityHolder,
         terminalInputQueue: TerminalInputQueue,
         prootInstallLogRepository: sh.haven.core.data.repository.ProotInstallLogRepository,
         desktopSessionRegistry: sh.haven.core.data.desktop.DesktopSessionRegistry,
         usbBroker: sh.haven.core.usb.UsbBroker,
         usbIpServer: sh.haven.core.usb.UsbIpServer,
-        usbDriveVmManager: sh.haven.app.usb.UsbDriveVmManager,
+        usbDriveVmManager: com.mekki.haven.usb.UsbDriveVmManager,
         usbProxyServer: sh.haven.core.usb.UsbProxyServer,
         usbRedirServer: sh.haven.core.usb.UsbRedirServer,
         notifyBridge: sh.haven.core.local.guestnotify.GuestNotifyBridge,
@@ -226,7 +226,7 @@ class McpTools private constructor(
         agentUiCommandBus: sh.haven.core.data.agent.AgentUiCommandBus,
         transportSelector: sh.haven.feature.sftp.transport.TransportSelector,
         workspaceRepository: sh.haven.core.data.repository.WorkspaceRepository,
-        workspaceLauncher: sh.haven.app.workspace.WorkspaceLauncher,
+        workspaceLauncher: com.mekki.haven.workspace.WorkspaceLauncher,
         tunnelConfigRepository: sh.haven.core.data.repository.TunnelConfigRepository,
         tunnelManager: sh.haven.core.tunnel.TunnelManager,
         terminalSessionRegistry: sh.haven.feature.terminal.agent.TerminalSessionRegistry,
@@ -236,7 +236,7 @@ class McpTools private constructor(
         servedFileTracker: sh.haven.core.data.agent.ServedFileTracker,
         syncProfileRepository: sh.haven.core.data.repository.SyncProfileRepository,
         mailRuleRepository: sh.haven.core.data.repository.MailRuleRepository,
-        mailWatchManager: sh.haven.app.agent.mailrules.MailWatchManager,
+        mailWatchManager: com.mekki.haven.agent.mailrules.MailWatchManager,
         agentActivityHolder: sh.haven.core.data.agent.AgentActivityHolder,
         terminalInputQueue: TerminalInputQueue,
         prootInstallLogRepository: sh.haven.core.data.repository.ProotInstallLogRepository,
@@ -249,8 +249,8 @@ class McpTools private constructor(
         aiRouteRegistry: sh.haven.core.openai.AiRouteRegistry,
         usbBroker: sh.haven.core.usb.UsbBroker,
         usbIpServer: sh.haven.core.usb.UsbIpServer,
-        usbDriveVmManager: sh.haven.app.usb.UsbDriveVmManager,
-        umlRecoveryManager: sh.haven.app.usb.UmlRecoveryManager,
+        usbDriveVmManager: com.mekki.haven.usb.UsbDriveVmManager,
+        umlRecoveryManager: com.mekki.haven.usb.UmlRecoveryManager,
         presentationManager: sh.haven.core.data.agent.AgentPresentationManager,
         havenUiBridge: HavenUiBridge,
         standingPolicyRepository: sh.haven.core.data.repository.StandingPolicyRepository,
@@ -796,7 +796,7 @@ class McpTools private constructor(
         ) { args -> presentWeb(args) },
 
         "raise_notification" to ToolHandler(
-            description = "Post a real Android system notification on Haven's behalf so the agent can drive notification-listener / wake / DND / silencer apps during F-Droid tester reviews without needing a second device. Always posts to the dedicated 'agent.test.notifications' channel (created on first use) so the user can mute agent notifications cleanly without affecting Haven's own connection / renewal notifications. Returns { posted, id, channel } — keep the id around if you want to dismiss or replace the notification later (a future tool). Notifications use Haven's app identity, so notification-listener apps see package=sh.haven.app. Requires the POST_NOTIFICATIONS runtime grant (declared in the manifest, granted by the user on first Haven launch); the call fails with a clear error if notifications have been disabled in system settings.",
+            description = "Post a real Android system notification on Haven's behalf so the agent can drive notification-listener / wake / DND / silencer apps during F-Droid tester reviews without needing a second device. Always posts to the dedicated 'agent.test.notifications' channel (created on first use) so the user can mute agent notifications cleanly without affecting Haven's own connection / renewal notifications. Returns { posted, id, channel } — keep the id around if you want to dismiss or replace the notification later (a future tool). Notifications use Haven's app identity, so notification-listener apps see package=com.mekki.haven. Requires the POST_NOTIFICATIONS runtime grant (declared in the manifest, granted by the user on first Haven launch); the call fails with a clear error if notifications have been disabled in system settings.",
             inputSchema = objectSchema {
                 string("title", "Notification title (mandatory). Shown on the lockscreen / shade row.", required = true)
                 string("body", "Notification body (mandatory). Expanded into a BigTextStyle so multi-line content stays readable.", required = true)
@@ -1843,9 +1843,9 @@ class McpTools private constructor(
 
     private fun getAppInfo(): JSONObject = JSONObject().apply {
         put("app", "haven")
-        put("version", sh.haven.app.BuildConfig.VERSION_NAME)
-        put("versionCode", sh.haven.app.BuildConfig.VERSION_CODE)
-        put("buildType", sh.haven.app.BuildConfig.BUILD_TYPE)
+        put("version", com.mekki.haven.BuildConfig.VERSION_NAME)
+        put("versionCode", com.mekki.haven.BuildConfig.VERSION_CODE)
+        put("buildType", com.mekki.haven.BuildConfig.BUILD_TYPE)
         // Loosely-advertised feature flags — what's reachable from which tool
         put("capabilities", JSONArray().apply {
             put("ssh")

@@ -1,11 +1,11 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import sh.haven.app.agent.mailrules.MailWatchManager
+import com.mekki.haven.agent.mailrules.MailWatchManager
 import sh.haven.core.data.agent.AgentUiCommandBus
 import sh.haven.core.data.agent.ConsentLevel
 import sh.haven.core.data.preferences.UserPreferencesRepository

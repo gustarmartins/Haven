@@ -1,4 +1,4 @@
-package sh.haven.app.mail
+package com.mekki.haven.mail
 
 import android.content.Context
 import android.net.Uri

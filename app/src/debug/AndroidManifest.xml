@@ -4,14 +4,14 @@
 
     <application>
         <receiver
-            android:name="sh.haven.app.debug.DebugReceiver"
+            android:name="com.mekki.haven.debug.DebugReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP">
             <intent-filter>
-                <action android:name="sh.haven.app.DEBUG_CREATE_PROFILE" />
-                <action android:name="sh.haven.app.DEBUG_LIST_PROFILES" />
-                <action android:name="sh.haven.app.DEBUG_NAVIGATE" />
-                <action android:name="sh.haven.app.DEBUG_SCAN_RETICULUM" />
+                <action android:name="com.mekki.haven.DEBUG_CREATE_PROFILE" />
+                <action android:name="com.mekki.haven.DEBUG_LIST_PROFILES" />
+                <action android:name="com.mekki.haven.DEBUG_NAVIGATE" />
+                <action android:name="com.mekki.haven.DEBUG_SCAN_RETICULUM" />
             </intent-filter>
         </receiver>
     </application>

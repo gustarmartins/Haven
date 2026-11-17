@@ -1,4 +1,4 @@
-package sh.haven.app.usb
+package com.mekki.haven.usb
 
 import io.mockk.coEvery
 import io.mockk.coVerify

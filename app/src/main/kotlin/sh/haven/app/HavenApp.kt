@@ -1,4 +1,4 @@
-package sh.haven.app
+package com.mekki.haven
 
 import android.app.Application
 import android.app.NotificationChannel
@@ -9,7 +9,7 @@ import android.content.Intent
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import sh.haven.app.agent.ConsentActionReceiver
+import com.mekki.haven.agent.ConsentActionReceiver
 import sh.haven.core.data.NativeCrashLog
 import sh.haven.core.data.agent.AgentConsentManager
 import sh.haven.core.data.agent.ConsentRequest
@@ -36,24 +36,24 @@ import javax.inject.Inject
 @HiltAndroidApp
 class HavenApp : Application(), Configuration.Provider {
 
-    @Inject lateinit var mcpServer: dagger.Lazy<sh.haven.app.agent.McpServer>
-    @Inject lateinit var mcpTunnelManager: dagger.Lazy<sh.haven.app.agent.McpTunnelManager>
-    @Inject lateinit var mcpNearCarrier: dagger.Lazy<sh.haven.app.agent.McpNearCarrier>
+    @Inject lateinit var mcpServer: dagger.Lazy<com.mekki.haven.agent.McpServer>
+    @Inject lateinit var mcpTunnelManager: dagger.Lazy<com.mekki.haven.agent.McpTunnelManager>
+    @Inject lateinit var mcpNearCarrier: dagger.Lazy<com.mekki.haven.agent.McpNearCarrier>
     @Inject lateinit var preferencesRepository: UserPreferencesRepository
     @Inject lateinit var agentConsentManager: sh.haven.core.data.agent.AgentConsentManager
-    @Inject lateinit var launcherShortcutManager: sh.haven.app.launcher.LauncherShortcutManager
+    @Inject lateinit var launcherShortcutManager: com.mekki.haven.launcher.LauncherShortcutManager
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var prootManager: dagger.Lazy<sh.haven.core.local.ProotManager>
     @Inject lateinit var desktopManager: dagger.Lazy<sh.haven.core.local.DesktopManager>
     @Inject lateinit var systemVmManager: dagger.Lazy<sh.haven.core.local.SystemVmManager>
     @Inject lateinit var guestServiceManager: dagger.Lazy<sh.haven.core.local.GuestServiceManager>
     @Inject lateinit var sessionManagerRegistry: dagger.Lazy<sh.haven.core.session.SessionManagerRegistry>
-    @Inject lateinit var mailWatchManager: dagger.Lazy<sh.haven.app.agent.mailrules.MailWatchManager>
-    @Inject lateinit var backupAutoSyncScheduler: dagger.Lazy<sh.haven.app.backup.BackupAutoSyncScheduler>
-    @Inject lateinit var backupAutoPullScheduler: dagger.Lazy<sh.haven.app.backup.BackupAutoPullScheduler>
+    @Inject lateinit var mailWatchManager: dagger.Lazy<com.mekki.haven.agent.mailrules.MailWatchManager>
+    @Inject lateinit var backupAutoSyncScheduler: dagger.Lazy<com.mekki.haven.backup.BackupAutoSyncScheduler>
+    @Inject lateinit var backupAutoPullScheduler: dagger.Lazy<com.mekki.haven.backup.BackupAutoPullScheduler>
     @Inject lateinit var sshTerminalEmulatorOwner: sh.haven.feature.terminal.SshTerminalEmulatorOwner
-    @Inject lateinit var updateNotifier: dagger.Lazy<sh.haven.app.update.UpdateNotifier>
-    @Inject lateinit var usbMountCorrelator: dagger.Lazy<sh.haven.app.usb.UsbMountCorrelator>
+    @Inject lateinit var updateNotifier: dagger.Lazy<com.mekki.haven.update.UpdateNotifier>
+    @Inject lateinit var usbMountCorrelator: dagger.Lazy<com.mekki.haven.usb.UsbMountCorrelator>
     @Inject lateinit var tunnelPortForwardManager: dagger.Lazy<sh.haven.core.tunnel.TunnelPortForwardManager>
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -334,7 +334,7 @@ class HavenApp : Application(), Configuration.Provider {
                 desktops.desktops,
                 vms.state,
             ) { rootfs, deSetup, deMap, vm ->
-                sh.haven.app.transport.isLocalWorkForegroundActive(rootfs, deSetup, deMap, vm)
+                com.mekki.haven.transport.isLocalWorkForegroundActive(rootfs, deSetup, deMap, vm)
             }
                 .distinctUntilChanged()
                 .collect { active ->
@@ -677,8 +677,8 @@ class HavenApp : Application(), Configuration.Provider {
         private const val USB_CLASS_MASS_STORAGE = 8
 
         /** Explicit-intent action on the "USB drive detected" notification tap. */
-        const val ACTION_OPEN_USB_DRIVE = "sh.haven.app.action.OPEN_USB_DRIVE"
-        const val EXTRA_USB_DEVICE_NAME = "sh.haven.app.extra.USB_DEVICE_NAME"
+        const val ACTION_OPEN_USB_DRIVE = "com.mekki.haven.action.OPEN_USB_DRIVE"
+        const val EXTRA_USB_DEVICE_NAME = "com.mekki.haven.extra.USB_DEVICE_NAME"
     }
 }
 

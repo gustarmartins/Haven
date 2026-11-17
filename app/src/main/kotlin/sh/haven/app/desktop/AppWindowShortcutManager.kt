@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import android.content.Context
 import android.content.Intent
@@ -9,8 +9,8 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
-import sh.haven.app.MainActivity
-import sh.haven.app.R
+import com.mekki.haven.MainActivity
+import com.mekki.haven.R
 import sh.haven.core.data.preferences.AppWindowDef
 import sh.haven.core.local.DesktopEntryParser
 import sh.haven.core.local.GuestAppScanner

@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +14,7 @@ import sh.haven.core.usb.UsbBroker
 import sh.haven.core.usb.UsbIpServer
 import sh.haven.core.usb.UsbProxyServer
 import sh.haven.core.usb.UsbRedirServer
-import sh.haven.app.usb.UsbDriveVmManager
+import com.mekki.haven.usb.UsbDriveVmManager
 
 /**
  * The USB MCP tools (#mcp-backbone Stage 5, Layer E): enumerate/permission
@@ -31,7 +31,7 @@ internal class UsbToolProvider(
     private val usbBroker: UsbBroker,
     private val usbIpServer: UsbIpServer,
     private val usbDriveVmManager: UsbDriveVmManager,
-    private val umlRecoveryManager: sh.haven.app.usb.UmlRecoveryManager,
+    private val umlRecoveryManager: com.mekki.haven.usb.UmlRecoveryManager,
     private val usbProxyServer: UsbProxyServer,
     private val preferencesRepository: UserPreferencesRepository,
     private val localSessionManager: LocalSessionManager,
@@ -610,7 +610,7 @@ internal class UsbToolProvider(
         if (route == "guest") {
             val deviceName = try {
                 umlRecoveryManager.open(requested, writable)
-            } catch (e: sh.haven.app.usb.UmlRecoveryManager.UmlRecoveryException) {
+            } catch (e: com.mekki.haven.usb.UmlRecoveryManager.UmlRecoveryException) {
                 throw McpError(-32603, e.message ?: "Failed to open the drive live")
             }
             return@withContext JSONObject().apply {
@@ -636,7 +636,7 @@ internal class UsbToolProvider(
                 // Short await rides vold's ~0.5–2s post-attach mount race
                 // without making a wrong "not mounted" verdict likely.
                 usbDriveVmManager.androidMount(requested, timeoutMs = 2_000)
-            } catch (e: sh.haven.app.usb.UsbDriveVmManager.UsbVmException) {
+            } catch (e: com.mekki.haven.usb.UsbDriveVmManager.UsbVmException) {
                 throw McpError(-32602, e.message ?: "Failed to resolve USB drive")
             }
             if (match != null) {
@@ -651,7 +651,7 @@ internal class UsbToolProvider(
                     put("androidWritable", match.writable)
                     put(
                         "routeConfidence",
-                        if (match.confidence == sh.haven.app.usb.UsbMountConfidence.ATTACH_DIFF) "attach-diff" else "unclaimed-volume",
+                        if (match.confidence == com.mekki.haven.usb.UsbMountConfidence.ATTACH_DIFF) "attach-diff" else "unclaimed-volume",
                     )
                     put(
                         "note",
@@ -672,7 +672,7 @@ internal class UsbToolProvider(
         }
         val deviceName = try {
             usbDriveVmManager.open(requested, writable)
-        } catch (e: sh.haven.app.usb.UsbDriveVmManager.UsbVmException) {
+        } catch (e: com.mekki.haven.usb.UsbDriveVmManager.UsbVmException) {
             throw McpError(-32603, e.message ?: "Failed to open USB drive")
         }
         JSONObject().apply {
@@ -701,7 +701,7 @@ internal class UsbToolProvider(
             ?: throw McpError(-32602, "passphrase is required")
         try {
             usbDriveVmManager.unlockPartition(busid, devicePath, passphrase)
-        } catch (e: sh.haven.app.usb.UsbDriveVmManager.UsbVmException) {
+        } catch (e: com.mekki.haven.usb.UsbDriveVmManager.UsbVmException) {
             throw McpError(-32603, e.message ?: "Failed to unlock partition")
         }
         val st = usbDriveVmManager.sessions.value[busid]
@@ -723,7 +723,7 @@ internal class UsbToolProvider(
             put("androidWritable", match.writable)
             put(
                 "routeConfidence",
-                if (match.confidence == sh.haven.app.usb.UsbMountConfidence.ATTACH_DIFF) "attach-diff" else "unclaimed-volume",
+                if (match.confidence == com.mekki.haven.usb.UsbMountConfidence.ATTACH_DIFF) "attach-diff" else "unclaimed-volume",
             )
         }
     }

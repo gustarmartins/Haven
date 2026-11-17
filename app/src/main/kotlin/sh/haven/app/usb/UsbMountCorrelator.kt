@@ -1,4 +1,4 @@
-package sh.haven.app.usb
+package com.mekki.haven.usb
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext

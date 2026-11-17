@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.util.Log
 import sh.haven.core.data.db.entities.ConnectionProfile

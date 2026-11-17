@@ -1,4 +1,4 @@
-package sh.haven.app.reticulum
+package com.mekki.haven.reticulum
 
 import dagger.Binds
 import dagger.Module

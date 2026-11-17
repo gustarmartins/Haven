@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect

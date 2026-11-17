@@ -1,7 +1,7 @@
-package sh.haven.app.agent.mailrules
+package com.mekki.haven.agent.mailrules
 
 import org.json.JSONObject
-import sh.haven.app.agent.McpServer
+import com.mekki.haven.agent.McpServer
 import sh.haven.core.data.agent.ConsentLevel
 import sh.haven.core.data.db.entities.MailRulePendingAction
 import sh.haven.core.data.mailrule.ImapFilterOp

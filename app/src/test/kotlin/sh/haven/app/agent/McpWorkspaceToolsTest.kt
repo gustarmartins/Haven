@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.content.Context
 import io.mockk.coEvery
@@ -12,8 +12,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import sh.haven.app.workspace.WorkspaceLaunchState
-import sh.haven.app.workspace.WorkspaceLauncher
+import com.mekki.haven.workspace.WorkspaceLaunchState
+import com.mekki.haven.workspace.WorkspaceLauncher
 import sh.haven.core.data.agent.AgentConsentManager
 import sh.haven.core.data.agent.ConsentDecision
 import sh.haven.core.data.db.entities.WorkspaceItem
@@ -106,8 +106,8 @@ class McpWorkspaceToolsTest {
             usbBroker = mockk<sh.haven.core.usb.UsbBroker>(relaxed = true),
             usbIpServer = mockk<sh.haven.core.usb.UsbIpServer>(relaxed = true),
             usbRedirServer = mockk<sh.haven.core.usb.UsbRedirServer>(relaxed = true),
-            usbDriveVmManager = mockk<sh.haven.app.usb.UsbDriveVmManager>(relaxed = true),
-            umlRecoveryManager = mockk<sh.haven.app.usb.UmlRecoveryManager>(relaxed = true),
+            usbDriveVmManager = mockk<com.mekki.haven.usb.UsbDriveVmManager>(relaxed = true),
+            umlRecoveryManager = mockk<com.mekki.haven.usb.UmlRecoveryManager>(relaxed = true),
             presentationManager = sh.haven.core.data.agent.AgentPresentationManager(),
             havenUiBridge = mockk(relaxed = true),
             standingPolicyEnforcer = StandingPolicyEnforcer(mockk(relaxed = true)),

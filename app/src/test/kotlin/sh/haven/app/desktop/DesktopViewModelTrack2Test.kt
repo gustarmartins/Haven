@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -19,7 +19,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import sh.haven.app.usb.UsbDriveVmManager
+import com.mekki.haven.usb.UsbDriveVmManager
 import sh.haven.core.data.agent.AgentUiCommandBus
 import sh.haven.core.data.db.entities.ConnectionProfile
 import sh.haven.core.data.desktop.DesktopSessionRegistry

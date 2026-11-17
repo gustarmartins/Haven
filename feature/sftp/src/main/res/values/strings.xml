@@ -262,6 +262,18 @@
     <string name="sftp_chat_attach_pick_file">Attach a file to chat</string>
     <string name="sftp_chat_attach_will_pick_from">Pick from: %1$s</string>
     <string name="sftp_attach_sending">Sending %1$s…</string>
+    <string name="terminal_upload_channel">File uploads</string>
+    <string name="terminal_upload_connecting">Connecting</string>
+    <string name="terminal_upload_preparing">Preparing</string>
+    <string name="terminal_upload_sending">Uploading</string>
+    <string name="terminal_upload_finishing">Finishing</string>
+    <string name="terminal_upload_title">%1$s %2$d/%3$d · %4$s</string>
+    <string name="terminal_upload_bytes">%1$d%% · %2$s / %3$s</string>
+    <string name="terminal_upload_bytes_unknown">%1$s sent</string>
+    <string name="terminal_upload_done">Upload complete</string>
+    <string name="terminal_upload_failed">Upload finished with errors</string>
+    <string name="terminal_upload_cancelled">Upload canceled</string>
+    <string name="terminal_upload_result">Uploaded: %1$d · Failed: %2$d</string>
 
     <!-- Storage permission banner -->
     <string name="sftp_storage_permission_title">Storage access required</string>

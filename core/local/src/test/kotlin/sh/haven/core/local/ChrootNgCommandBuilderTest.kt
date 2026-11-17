@@ -148,8 +148,8 @@ class ChrootNgCommandBuilderTest {
     @Test
     fun `xvncMatches recognizes chroot-ng host processes and enforces whole display token`() {
         val cngCmdline =
-            "/data/app/~~abc/sh.haven.app/lib/arm64/libchrootng.so -u --setuid-root --setgid-root -l " +
-                "--shared-proc /data/user/0/sh.haven.app/files/proot/rootfs/debian /bin/sh -c " +
+            "/data/app/~~abc/com.mekki.haven/lib/arm64/libchrootng.so -u --setuid-root --setgid-root -l " +
+                "--shared-proc /data/user/0/com.mekki.haven/files/proot/rootfs/debian /bin/sh -c " +
                 "rm -f /tmp/.X1-lock ; Xvnc :1 -geometry 1280x720 -SecurityTypes None"
         assertTrue(xvncMatches(cngCmdline, display = 1))
         assertTrue(xvncMatches(cngCmdline, display = null))

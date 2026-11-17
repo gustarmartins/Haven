@@ -1,4 +1,4 @@
-package sh.haven.app.desktop
+package com.mekki.haven.desktop
 
 import sh.haven.core.spice.SpiceSession
 import sh.haven.spice.MouseButton

@@ -1,4 +1,4 @@
-package sh.haven.app.reticulum
+package com.mekki.haven.reticulum
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

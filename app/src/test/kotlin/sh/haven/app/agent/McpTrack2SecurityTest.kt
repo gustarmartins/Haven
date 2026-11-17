@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.content.Intent
 import android.os.Bundle
@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import sh.haven.app.tasker.TaskerPlugin
+import com.mekki.haven.tasker.TaskerPlugin
 import sh.haven.core.data.agent.AgentConsentManager
 import sh.haven.core.data.agent.AgentPresentationManager
 import sh.haven.core.data.agent.AgentUiCommandBus
@@ -144,8 +144,8 @@ class McpTrack2SecurityTest {
         ).apply { isAccessible = true }
 
         for (badUrl in listOf(
-            "file:///data/data/sh.haven.app/databases/haven.db",
-            "content://sh.haven.app.documents/root",
+            "file:///data/data/com.mekki.haven/databases/haven.db",
+            "content://com.mekki.haven.documents/root",
             "javascript:alert(1)",
             "data:text/html,<script>alert(1)</script>",
         )) {

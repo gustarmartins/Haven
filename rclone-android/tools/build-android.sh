@@ -65,7 +65,7 @@ echo ""
 
 # Ensure OpenVPN3 static archives exist before gomobile bind links ./ovpnbridge.
 # Gradle's :rclone-android:buildRcloneNative depends on buildOpenvpn3Native, but
-# standalone callers (such as F-Droid's metadata/sh.haven.app.yml build block)
+# standalone callers (such as F-Droid's metadata/com.mekki.haven.yml build block)
 # invoke tools/build-android.sh directly before Gradle runs.
 OPENVPN3_DIR="$PROJECT_DIR/../openvpn3-core"
 OPENVPN3_OUT="${OPENVPN3_OUTPUT:-$PROJECT_DIR/../core/tunnel/jniLibs-openvpn3}"

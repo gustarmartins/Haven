@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -194,7 +194,7 @@ internal class AdbPairingPrompt(private val context: Context) {
         const val TAG = "AdbPairingPrompt"
         const val CHANNEL_ID = "agent.adb.pairing"
         const val KEY_CODE = "pairing_code"
-        const val ACTION_REPLY = "sh.haven.app.ADB_PAIRING_CODE"
+        const val ACTION_REPLY = "com.mekki.haven.ADB_PAIRING_CODE"
         const val NOTIFICATION_ID = 0x0577
 
         /** Long enough to read, short enough not to become litter. */

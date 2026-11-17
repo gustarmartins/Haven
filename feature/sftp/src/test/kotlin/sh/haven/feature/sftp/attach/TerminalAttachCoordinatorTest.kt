@@ -10,11 +10,17 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import sh.haven.core.data.db.entities.ConnectionProfile
@@ -37,6 +43,7 @@ class TerminalAttachCoordinatorTest {
     private val context = mockk<Context>()
     private val profile = ConnectionProfile(label = "Server", host = "server.example.com", username = "u")
     private lateinit var coordinator: TerminalAttachCoordinator
+    private val notifications = mockk<TerminalUploadNotifications>(relaxed = true)
 
     @Before
     fun setUp() {
@@ -45,7 +52,7 @@ class TerminalAttachCoordinatorTest {
         coEvery { connectionRepository.getById("p1") } returns profile
         every { transportSelector.resolve(profile) } returns TransportSelector.Resolution(transport)
         coEvery { transport.upload(any(), any(), any(), any()) } just runs
-        coordinator = TerminalAttachCoordinator(transportSelector, mockk(relaxed = true), connectionRepository, context)
+        coordinator = TerminalAttachCoordinator(transportSelector, mockk(relaxed = true), connectionRepository, context, notifications)
     }
 
     private fun file(name: String) =
@@ -100,6 +107,7 @@ class TerminalAttachCoordinatorTest {
         val pasted = attachInto(listOf(file("a.png"), file("bad.bin"), file("c.txt")), "/tmp")
 
         assertEquals("'/tmp/a.png' '/tmp/c.txt'", pasted)
+        verify { notifications.finish(uploaded = 2, failed = 1) }
     }
 
     @Test
@@ -107,11 +115,80 @@ class TerminalAttachCoordinatorTest {
         coEvery { transport.upload(any(), any(), any(), any()) } throws java.io.IOException("offline")
 
         assertNull(attachInto(listOf(file("a.png"), file("b.png")), "/tmp"))
+        verify { notifications.finish(uploaded = 0, failed = 2) }
     }
 
     @Test
     fun `cancelling the folder pick uploads nothing`() = runTest {
         assertNull(attachInto(listOf(file("a.png"), file("b.png")), folder = null))
         coVerify(exactly = 0) { transport.upload(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `connection phase is already visible while the transport is resolving`() = runTest {
+        every { transportSelector.resolve(profile) } answers {
+            assertEquals(TerminalAttachCoordinator.Stage.CONNECTING, coordinator.progress.value?.stage)
+            assertEquals("photo.png", coordinator.progress.value?.fileName)
+            TransportSelector.Resolution(transport)
+        }
+        assertEquals("'/tmp/photo.png'", attachInto(listOf(file("photo.png")), "/tmp"))
+    }
+
+    @Test
+    fun `real byte progress remains visible and full byte count is not premature success`() = runTest {
+        val sendLastByte = CompletableDeferred<Unit>()
+        val acknowledgeUpload = CompletableDeferred<Unit>()
+        coEvery { transport.upload(any(), any(), any(), any()) } coAnswers {
+            val progress = lastArg<(Long, Long) -> Unit>()
+            progress(2, 3)
+            sendLastByte.await()
+            progress(3, 3)
+            acknowledgeUpload.await()
+        }
+        val result = async { coordinator.attach(listOf(file("photo.png")), "p1") }
+        coordinator.pendingRequest.first { it != null }
+        coordinator.confirmFolder("p1", false, null, "/tmp")
+        val sending = coordinator.progress.first { it?.transferredBytes == 2L }!!
+        assertEquals(3L, sending.totalBytes)
+        assertEquals(TerminalAttachCoordinator.Stage.UPLOADING, sending.stage)
+        sendLastByte.complete(Unit)
+        coordinator.progress.first { it?.stage == TerminalAttachCoordinator.Stage.FINISHING }
+        verify(exactly = 0) { notifications.finish(any(), any()) }
+        acknowledgeUpload.complete(Unit)
+        assertEquals("'/tmp/photo.png'", result.await())
+        assertNull(coordinator.progress.value)
+        verify { notifications.finish(1, 0) }
+    }
+
+    @Test
+    fun `cancelling an active batch clears progress without reporting success or uploading its next file`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        coEvery { transport.upload(any(), any(), any(), any()) } coAnswers {
+            started.complete(Unit)
+            awaitCancellation()
+        }
+        val result = async { coordinator.attach(listOf(file("a.png"), file("b.png")), "p1") }
+        coordinator.pendingRequest.first { it != null }
+        coordinator.confirmFolder("p1", false, null, "/tmp")
+        started.await()
+        result.cancelAndJoin()
+        assertNull(coordinator.progress.value)
+        verify { notifications.cancelled() }
+        verify(exactly = 0) { notifications.finish(any(), any()) }
+        coVerify(exactly = 0) { transport.upload(any(), any(), "/tmp/b.png", any()) }
+    }
+
+    @Test
+    fun `a second attach cannot replace the first pending folder choice`() = runTest {
+        val first = async { coordinator.attach(listOf(file("a.png")), "p1") }
+        val originalRequest = coordinator.pendingRequest.first { it != null }
+        val second = async { coordinator.attach(listOf(file("b.png")), "p1") }
+        yield()
+        assertSame(originalRequest, coordinator.pendingRequest.value)
+        coordinator.confirmFolder("p1", false, null, "/first")
+        assertEquals("'/first/a.png'", first.await())
+        coordinator.pendingRequest.first { it?.fileName == "b.png" }
+        coordinator.confirmFolder("p1", false, null, "/second")
+        assertEquals("'/second/b.png'", second.await())
     }
 }

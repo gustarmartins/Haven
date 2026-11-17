@@ -1,4 +1,4 @@
-package sh.haven.app.transport
+package com.mekki.haven.transport
 
 import sh.haven.core.session.ForegroundSessionInfo
 import sh.haven.core.session.Session

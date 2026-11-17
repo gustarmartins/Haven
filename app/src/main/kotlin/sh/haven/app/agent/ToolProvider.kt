@@ -1,4 +1,4 @@
-package sh.haven.app.agent
+package com.mekki.haven.agent
 
 import sh.haven.core.data.agent.McpToolCategory
 

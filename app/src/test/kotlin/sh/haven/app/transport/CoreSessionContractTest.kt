@@ -1,4 +1,4 @@
-package sh.haven.app.transport
+package com.mekki.haven.transport
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

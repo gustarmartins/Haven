@@ -139,7 +139,9 @@ class TerminalAttachCoordinatorTest {
         val sendLastByte = CompletableDeferred<Unit>()
         val acknowledgeUpload = CompletableDeferred<Unit>()
         coEvery { transport.upload(any(), any(), any(), any()) } coAnswers {
-            val progress = lastArg<(Long, Long) -> Unit>()
+            // A suspend call also receives a Continuation after its declared
+            // parameters; address the byte callback explicitly.
+            val progress = arg<(Long, Long) -> Unit>(3)
             progress(2, 3)
             sendLastByte.await()
             progress(3, 3)

@@ -13,8 +13,8 @@ android {
         applicationId = "com.mekki.haven"
         minSdk = 26
         targetSdk = 35
-        versionCode = 978
-        versionName = "5.94.53-mekki.1"
+        versionCode = 979
+        versionName = "5.94.53-mekki.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

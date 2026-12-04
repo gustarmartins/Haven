@@ -124,6 +124,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
@@ -3969,6 +3970,7 @@ private fun RenameSessionDialog(
     existingNames: List<String> = emptyList(),
 ) {
     var label by remember(currentLabel) { mutableStateOf("") }
+    val nameFocus = remember { FocusRequester() }
     // tmux receives the sanitized name, so a label can collide with an
     // existing session whose text doesn't match ("my.session" renames to
     // "my-session"). Preflight on exactly what tmux would see.
@@ -3979,7 +3981,9 @@ private fun RenameSessionDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.terminal_rename_session_title)) },
         text = {
+            LaunchedEffect(currentLabel) { nameFocus.requestFocus() }
             OutlinedTextField(
+                modifier = Modifier.focusRequester(nameFocus),
                 value = label,
                 onValueChange = { label = it },
                 label = { Text(stringResource(R.string.terminal_name)) },

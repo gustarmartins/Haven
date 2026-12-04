@@ -12,12 +12,14 @@ import org.junit.Test
  */
 class UpdateReleaseParseTest {
 
-    private val githubDigest = "ea03a3a70e1c11d0a78932f959b21f20d8735d9cd750997657cb7f7d7c2b90b3"
+    private val githubDigest = "f134a293d49c2f0ece476bd7b7a1d64904fe4cc5a8ac95b5446f921a87794a70"
+    private val upstreamDigest = "ea03a3a70e1c11d0a78932f959b21f20d8735d9cd750997657cb7f7d7c2b90b3"
     private val fdroidDigest = "ea05a89431961b8ac53c36725452673c2be1c2d7b6e48771617b974e6092b332"
     private val debugDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
     @Test
     fun `resolveChannel identifies GitHub release, F-Droid, and self-built signers`() {
+        assertEquals(UpdateChecker.Channel.OTHER, UpdateChecker.resolveChannel(listOf(upstreamDigest)))
         assertEquals(
             UpdateChecker.Channel.GITHUB_RELEASE,
             UpdateChecker.resolveChannel(listOf(githubDigest)),

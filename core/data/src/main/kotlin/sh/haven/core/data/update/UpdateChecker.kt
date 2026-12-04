@@ -23,13 +23,7 @@ import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Certificate of the key that signs the APKs attached to GitHub releases,
- * lower-case hex SHA-256 of the X.509 DER — the same digest
- * `apksigner verify --print-certs` prints. Read off the published
- * `haven-5.87.49-armv7-terminal-release.apk`, not just off the keystore,
- * so it is the digest a user's installed copy will actually carry.
- */
+/** SHA-256 of the certificate used to sign Haven (Mekki) releases. */
 private const val GITHUB_RELEASE_SIGNER_SHA256 =
     "f134a293d49c2f0ece476bd7b7a1d64904fe4cc5a8ac95b5446f921a87794a70"
 

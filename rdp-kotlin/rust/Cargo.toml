@@ -32,7 +32,7 @@ android_logger = "0.15"
 # on 1.89). If you `cargo update` and hit "cargo-platform@0.3.3 requires rustc
 # 1.91", re-pin with `cargo update -p cargo-platform --precise 0.3.2` (or raise
 # the toolchain to 1.91 and drop this note).
-uniffi = { version = "0.32", features = ["cli"] }
+uniffi = { version = "0.33", features = ["cli"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
 # rustls-webpki's RawPublicKeyEntity verifies a TLS handshake signature against a
 # bare SubjectPublicKeyInfo. We use it so X.509 v1 server certs — which webpki's
@@ -40,6 +40,11 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "logg
 # one) — still pass our TOFU pin. See PinnedCertVerifier in lib.rs. (#422)
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["ring", "std"] }
 sha2 = "0.11"
+ironrdp-rdpsnd = "0.11"
+ironrdp-rdpdr = "0.9"
+ironrdp-rdpel = "0.0.2"
+ironrdp-rdpecam = "0.2.0"
+ironrdp-rdpeai = "0.2.0"
 
 [[bin]]
 name = "uniffi-bindgen"
@@ -75,7 +80,7 @@ version = "0.11"
 optional = true
 
 [build-dependencies]
-uniffi = { version = "0.32", features = ["build"] }
+uniffi = { version = "0.33", features = ["build"] }
 
 [profile.release]
 opt-level = "z"
@@ -93,3 +98,12 @@ codegen-units = 1
 # We cannot fix that from here, but a decoder bug should cost the session, not
 # the process — connect() catches the unwind and reports it through on_error.
 panic = "unwind"
+
+# #920: sspi 0.23.0 rejects Windows's SPNEGO Kerberos mechListMIC because Windows
+# signs the mechListMIC with sequence number 0 regardless of the AP-REP sequence
+# number (Devolutions/sspi-rs#748, fixed in PR #772 / sspi 0.23.1). ironrdp-connector
+# 0.12.0 pins picky = "=7.0.0-rc.26" while sspi 0.23.1 bumped picky to rc.27, so we
+# pin the exact PR #772 merge commit (still on picky rc.26) until ironrdp-connector
+# publishes a release compatible with sspi >= 0.23.1.
+[patch.crates-io]
+sspi = { git = "https://github.com/Devolutions/sspi-rs", rev = "08d862279488dcdd0030050d7047bef85686a57a" }

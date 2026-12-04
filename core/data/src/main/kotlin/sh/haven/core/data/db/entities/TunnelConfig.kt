@@ -81,7 +81,33 @@ enum class TunnelConfigType {
      *  [WIREGUARD] — a socketpair fd stands in for the tun device OpenVPN3
      *  Core would otherwise expect, pumped into a userspace netstack. */
     OPENVPN,
+
+    /** Yggdrasil decentralized end-to-end-encrypted IPv6 mesh via yggdrasil-go,
+     *  gomobile-bound as yggbridge behind a gVisor netstack. No coordination
+     *  server; stable key-derived 200::/7 addressing. Manual peers
+     *  (tls://host:port); the node identity lives in the config PrivateKey.
+     *  Same no-VpnService userspace architecture as [WIREGUARD]/[NETBIRD] —
+     *  only profiles that pick this tunnel route over the mesh. Payload is
+     *  [sh.haven.core.tunnel.YggdrasilConfigBlob] JSON. */
+    YGGDRASIL,
     ;
+
+    /** True when the userspace tunnel backend supports inbound `listenTcp(port)` for MCP hosting. */
+    val supportsInboundListenTcp: Boolean
+        get() = when (this) {
+            WIREGUARD, TAILSCALE, NETBIRD, YGGDRASIL, OPENVPN, ANYCONNECT -> true
+            CLOUDFLARE_ACCESS -> false
+        }
+
+    /**
+     * True when tunnel frames are end-to-end peer-encrypted inside the overlay
+     * (no VPN concentrator decrypting plaintext payloads mid-path).
+     */
+    val isEndToEndEncryptedOverlay: Boolean
+        get() = when (this) {
+            WIREGUARD, TAILSCALE, NETBIRD, YGGDRASIL -> true
+            OPENVPN, ANYCONNECT, CLOUDFLARE_ACCESS -> false
+        }
 
     companion object {
         fun fromStorage(value: String): TunnelConfigType =

@@ -130,13 +130,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           submodules: false
-      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c  # v6.4.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: '1.27'
           cache-dependency-path: rclone-android/go/go.sum
       - name: Cache OpenVPN3 host test archive
         id: ovpn-host-cache
-        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: openvpn3-core/host-test-lib
           key: openvpn3-host-amd64-${{ hashFiles('openvpn3-core/deps.lock', 'openvpn3-core/fetch-deps.sh', 'openvpn3-core/build-host-test.sh', 'openvpn3-core/CMakeLists.txt', 'openvpn3-core/adapter/**') }}
@@ -239,38 +239,17 @@ jobs:
         # Name the flavor task explicitly (arm64 only — unit tests are
         # flavor-agnostic) so they actually run in CI.
         #
-        # The sshlib contract tests are excluded here and run in their own
-        # non-gating step below. They exercise the opt-in preview SSH engine
-        # against an upstream race in sshlib 0.4.1 — its output pump is
-        # cancelled on CHANNEL_CLOSE and drops whatever it is still holding, so
-        # a command's stdout or stderr comes back empty or truncated at random
-        # (connectbot/cbssh#245, tracked in #448). Haven narrows the window but
-        # cannot close it from outside the library, and 0.4.1 is the latest
-        # release. Three failures in one day, on three different assertions,
-        # blocked a release that changed nothing in core/ssh — so this engine's
-        # known flakiness no longer gates shipping for the default JSch engine.
-        # Restore it here the moment a fixed sshlib is out.
+        # The sshlib contract tests run in this gating set again (#58). The
+        # CHANNEL_CLOSE output race they used to hit (connectbot/cbssh#245,
+        # tracked in #448) was fixed upstream; the engine is pinned to a fixed
+        # sshlib and the contract suite passes on every release-branch push, so
+        # the 083faf102 non-gating carve-out is retired.
         run: >-
           ./gradlew testDebugUnitTest :app:testArm64FullDebugUnitTest
-          -PexcludeSshlibContractTests=true
           -PskipWaylandNatives=true
           -PskipFfmpegNatives=true
           -PskipUml=true
           -Pkotlin.compiler.execution.strategy=in-process
-      - name: Run sshlib contract tests (non-gating, connectbot/cbssh#245)
-        # Reported, never silent: a failure here is visible in the job summary
-        # and the uploaded results, it just does not fail the build. If these
-        # start failing *every* run rather than intermittently, that is a real
-        # regression and not the upstream race — check before dismissing it.
-        #
-        # That last sentence used to be the reader's job. Since #475 the
-        # test-retry plugin gives SshlibExecContractTest three attempts (and
-        # only that class — verified by making a test in another core:ssh class
-        # fail and watching it run once), so a red step here already means
-        # "failed three times in a row" rather than "flaked once". The signal
-        # is now worth acting on instead of squinting at.
-        continue-on-error: true
-        run: ./gradlew :core:ssh:testDebugUnitTest --tests 'sh.haven.core.ssh.sshlib.*' -PskipWaylandNatives=true -PskipFfmpegNatives=true -PskipUml=true
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -278,6 +257,112 @@ jobs:
           name: test-results
           path: '**/build/reports/tests/'
           retention-days: 14
+
+  # The live cross-repository test needs GTK 4.22+ for the real Mutiny binary.
+  # Ubuntu runners carry an older GTK, so use the same Arch environment as
+  # Mutiny's own CI. The Mutiny checkout is pinned: moving the coordinated
+  # release requires reviewing and updating this SHA, never silently following
+  # a branch. MUTINY_LIVE_REQUIRED turns a missing prerequisite into a failure
+  # instead of the local development skip.
+  mutiny-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install GTK, Rust, Xvfb, and host build tools
+        run: |
+          set -eu
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed git glib-networking gtk4 python rustup xorg-server-xvfb xorg-xauth tmux zstd go curl wget unzip sudo ca-certificates noto-fonts
+          rustup default 1.94.1
+          rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi
+          gtk_version=$(pkg-config --modversion gtk4)
+          echo "gtk4 $gtk_version"
+          if [ "$(printf '%s\n' 4.22 "$gtk_version" | sort -V | head -1)" != "4.22" ]; then
+            echo "::error::Mutiny requires GTK 4.22 or newer"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: false
+
+      - name: Init Haven submodules
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init --jobs 4
+
+      - name: Checkout pinned Mutiny
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: GlassOnTin/mutiny
+          ref: 0d48cbf951a25fdbded674c974a77f51fb537ce1
+          path: mutiny
+
+      - name: Build the pinned Mutiny binary
+        working-directory: mutiny
+        run: cargo build --locked
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4.0.4
+        with:
+          packages: platform-tools
+
+      - name: Install Android platforms, CMake, and NDK
+        run: sdkmanager "platforms;android-36" "platforms;android-37.0" "cmake;3.31.6" "ndk;29.0.14206865"
+
+      - name: Install Android Rust and Go binding tools
+        run: |
+          set -eu
+          cargo install cargo-ndk --locked --version 3.5.4
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20251021151156-188f512ec823
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20251021151156-188f512ec823
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Gradle packages
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae  # v5.0.5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-mutiny-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts') }}
+          restore-keys: |
+            gradle-mutiny-${{ runner.os }}-
+            gradle-${{ runner.os }}-
+
+      - name: Run required Haven-Mutiny live integration
+        env:
+          MUTINY_BIN: ${{ github.workspace }}/mutiny/target/debug/mutiny
+          MUTINY_LIVE_REQUIRED: '1'
+        run: >-
+          ./gradlew :app:testArm64FullDebugUnitTest
+          --tests "sh.haven.app.agent.MutinyLiveIntegrationTest"
+          -PtargetAbi=arm64
+          -PskipWaylandNatives=true
+          -PskipFfmpegNatives=true
+          -PskipUml=true
+          -x :core:local:buildProot
+          -x :core:local:buildWayvncShim
+          -x :core:local:buildHavenUsb
+          -x :core:local:fetchQemuLoaders
+          -Pkotlin.compiler.execution.strategy=in-process
+
+      - name: Upload live integration results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: mutiny-live-test-results
+          path: app/build/reports/tests/
+          retention-days: 14
+          if-no-files-found: error
 
   # Fast source-level gates — no Android toolchain, no submodules, ~30s. Split
   # out of the lint job so they keep running on EVERY push (a version bump
@@ -317,6 +402,10 @@ jobs:
         run: |
           python3 scripts/i18n_export.py
           git diff --exit-code docs/i18n/strings.json
+      - name: Verify Linux host sandbox bundle and egress proxy fuzz suite
+        run: |
+          bash host/linux-sandbox/install.sh --check
+          python3 -I host/linux-sandbox/test_sandbox_bundle.py
 
   # Full Android lint is slow (~13 min) and rarely catches a per-commit
   # regression the tests don't — so it runs on PRs and the nightly schedule,
@@ -325,7 +414,11 @@ jobs:
   lint:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45, not 30: like the test job, lint's real spend ranges ~18-31m depending
+    # on runner load and Gradle cache hits, and a timed-out job stamps cancelled
+    # (looks red, tells you nothing about lint). Observed cancelled at 31m on PR
+    # #861 and #850. Clear the top of the spread, not sit on it.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -442,7 +535,9 @@ jobs:
   release-r8-smoke:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 45, not 30: R8 smoke reproducibly brushes the 30m cap on loaded runners
+    # (cancelled at 30m on PR #861 and #850); same rationale as lint/test.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import sh.haven.core.data.db.entities.ConnectionLog
+import sh.haven.core.data.message.UserMessageBus
 import sh.haven.core.data.repository.ConnectionLogRepository
 import sh.haven.core.data.terminal.ScrollbackRing
 import sh.haven.core.ssh.sftp.JschSftpSession
@@ -60,7 +61,12 @@ sealed interface ShellOutcome {
     /** Remote shell exited immediately (clean exit) — e.g. no session manager installed. */
     data class ShellClosed(override val sessionId: String, val exitStatus: Int) : ShellOutcome
     /** Opening the shell threw, or the channel dropped during connect. */
-    data class Failed(override val sessionId: String, val reason: String) : ShellOutcome
+    data class Failed(
+        override val sessionId: String,
+        val reason: String,
+        /** True when the live server rejected opening another channel (e.g. MaxSessions full, #888). */
+        val channelRejected: Boolean = false,
+    ) : ShellOutcome
 }
 
 /**
@@ -120,7 +126,12 @@ fun interface TerminalAttachmentProvider {
 class SshSessionManager @Inject constructor(
     private val hostKeyVerifier: HostKeyVerifier,
     private val connectionLogRepository: ConnectionLogRepository,
+    private val userMessageBus: UserMessageBus,
 ) {
+    constructor(
+        hostKeyVerifier: HostKeyVerifier,
+        connectionLogRepository: ConnectionLogRepository,
+    ) : this(hostKeyVerifier, connectionLogRepository, UserMessageBus())
 
     // Off-thread sink for reconnect breadcrumbs — never blocks the reader /
     // ioExecutor; logEvent self-gates on the connection-logging preference.
@@ -206,6 +217,13 @@ class SshSessionManager @Inject constructor(
          * sessions on a profile that's normally wrapped in a multiplexer.
          */
         val bypassSessionManager: Boolean = false,
+        /**
+         * The host's shell family, probed over an exec channel before the
+         * first shell opens. Decides whether the session-manager command is
+         * typed as POSIX `sh -c '…'` or as cmd / PowerShell (Windows OpenSSH).
+         * Kept across reconnects, which reach the same host.
+         */
+        val remotePlatform: RemotePlatform = RemotePlatform.UNKNOWN,
         val postLoginCommand: String? = null,
         val postLoginBeforeSessionManager: Boolean = false,
         /** SSH exec request configured by the profile; null means shell. */
@@ -551,8 +569,21 @@ class SshSessionManager @Inject constructor(
                     Log.d(TAG, "Session $sessionId disconnected unexpectedly")
                     val sess = _sessions.value[sessionId]
                     val cfg = sess?.connectionConfig
-                    if (cfg != null && cfg.reconnectPolicy.autoReconnect) {
+                    if (sess?.shellChannel?.isConnected == true) {
+                        // #888: a reconnect already swapped this session onto a fresh
+                        // live shell, so this EOF is the stale old reader finishing.
+                        // Don't fire a second reconnect that would tear the new shell
+                        // down (and, with a capped server, exhaust overflow dials).
+                        Log.d(TAG, "Session $sessionId old reader ended but current shell is live — ignoring stale EOF")
+                    } else if (cfg != null && cfg.reconnectPolicy.autoReconnect) {
                         reconnectExecutor.execute { attemptReconnect(sessionId) }
+                    } else if (sess?.status == SessionState.Status.RECONNECTING) {
+                        // #888: connection-reuse siblings carry autoReconnect=false
+                        // because the primary session owns reconnecting the shared
+                        // client. When previousClient.disconnect() closes the old
+                        // reader, keep RECONNECTING so TerminalViewModel does not
+                        // drop the sibling tab while the primary swaps channels.
+                        Log.d(TAG, "Sibling session $sessionId old reader ended during primary reconnect — keeping RECONNECTING")
                     } else {
                         if (cfg != null) {
                             Log.d(TAG, "Session $sessionId auto-reconnect disabled by profile policy")
@@ -592,12 +623,28 @@ class SshSessionManager @Inject constructor(
     ): ShellOutcome {
         val session = _sessions.value[sessionId]
             ?: return ShellOutcome.Failed(sessionId, "session not found")
+        // Learn the host's shell before the session-manager command is built:
+        // a Windows OpenSSH login is cmd or PowerShell, where the POSIX
+        // `exec sh -c '…'` template fails even with the manager installed.
+        if (session.sessionManager != SessionManager.NONE && session.remoteCommand == null &&
+            session.remotePlatform == RemotePlatform.UNKNOWN
+        ) {
+            val platform = RemotePlatform.detect(session.client)
+            _sessions.update { map ->
+                val existing = map[sessionId] ?: return@update map
+                map + (sessionId to existing.copy(remotePlatform = platform))
+            }
+        }
         val channel = try {
             session.client.openTerminalChannel(session.remoteCommand, session.requestPty)
         } catch (e: Exception) {
             Log.w(TAG, "openShellChannel failed for $sessionId: ${e.message}")
             updateStatus(sessionId, SessionState.Status.ERROR)
-            return ShellOutcome.Failed(sessionId, e.message ?: "failed to open shell")
+            return ShellOutcome.Failed(
+                sessionId = sessionId,
+                reason = e.message ?: "failed to open shell",
+                channelRejected = e is SshChannelOpenRejectedException,
+            )
         }
         attachShellChannel(sessionId, channel)
         val connectSignal = CompletableDeferred<ShellOutcome>()
@@ -652,7 +699,7 @@ class SshSessionManager @Inject constructor(
         // so any non-blank value — per-profile or global — means "we can't
         // verify this attach".
         if (!session.sessionCommandOverride.isNullOrBlank()) return
-        val listCommand = manager.listCommand ?: return
+        val listCommand = manager.listCommandFor(session.remotePlatform) ?: return
         val rawName = session.chosenSessionName ?: session.label ?: sessionId.take(8)
         val expected = SessionManager.sanitizeSessionName(rawName)
         // A fresh attach attempt clears any notice from a previous one (e.g.
@@ -801,18 +848,45 @@ class SshSessionManager @Inject constructor(
         }
     }
 
+    private fun activeShellCount(client: SshConnection): Int =
+        _sessions.value.values.count {
+            it.client === client &&
+                it.shellChannel != null &&
+                it.status != SessionState.Status.DISCONNECTED &&
+                it.status != SessionState.Status.ERROR
+        }
+
+    /**
+     * Swap [sessionId] onto [newClient] (used when a reused client hits the
+     * server's `MaxSessions` cap and the caller dials an overflow client, #888).
+     */
+    fun replaceSessionClient(sessionId: String, newClient: SshConnection) {
+        _sessions.update { map ->
+            val existing = map[sessionId] ?: return@update map
+            map + (sessionId to existing.copy(client = newClient, status = SessionState.Status.CONNECTING))
+        }
+    }
+
     /**
      * Find a connected [SshClient] for this profile. Used by file-transfer
      * code paths that need shell exec (SCP, shell-ls browsing) — i.e. the
      * legacy transport for servers without an SFTP subsystem.
+     *
+     * Prefers the connected client with the fewest active shell channels so
+     * exec/SFTP requests use a connection with free `MaxSessions` headroom (#888).
      */
     fun getSshClientForProfile(profileId: String): SshConnection? {
         val values = _sessions.value.values
-        return (values.firstOrNull {
+        val interactive = values.filter {
             it.profileId == profileId && !it.headless && it.status == SessionState.Status.CONNECTED
-        } ?: values.firstOrNull {
-            it.profileId == profileId && it.status == SessionState.Status.CONNECTED
-        })?.client
+        }
+        if (interactive.isNotEmpty()) {
+            return interactive.minByOrNull { activeShellCount(it.client) }?.client
+        }
+        return values
+            .filter { it.profileId == profileId && it.status == SessionState.Status.CONNECTED }
+            .minByOrNull { activeShellCount(it.client) }
+            ?.client
     }
 
     /**
@@ -845,9 +919,13 @@ class SshSessionManager @Inject constructor(
      * session, so it never waits on itself.
      */
     suspend fun awaitReusableClient(profileId: String, timeoutMs: Long = 35_000): SshConnection? {
-        _sessions.value.values.firstOrNull {
-            it.profileId == profileId && !it.headless && it.status == SessionState.Status.CONNECTED
-        }?.client?.let { return it }
+        _sessions.value.values
+            .filter {
+                it.profileId == profileId && !it.headless && it.status == SessionState.Status.CONNECTED
+            }
+            .minByOrNull { activeShellCount(it.client) }
+            ?.client
+            ?.let { return it }
         val pending = _sessions.value.values.firstOrNull {
             it.profileId == profileId && !it.headless && it.status == SessionState.Status.CONNECTING
         } ?: return null
@@ -857,9 +935,12 @@ class SshSessionManager @Inject constructor(
                 val s = map[pending.sessionId]
                 s == null || s.status != SessionState.Status.CONNECTING
             }
-            _sessions.value.values.firstOrNull {
-                it.profileId == profileId && !it.headless && it.status == SessionState.Status.CONNECTED
-            }?.client
+            _sessions.value.values
+                .filter {
+                    it.profileId == profileId && !it.headless && it.status == SessionState.Status.CONNECTED
+                }
+                .minByOrNull { activeShellCount(it.client) }
+                ?.client
         }
     }
 
@@ -1050,6 +1131,21 @@ class SshSessionManager @Inject constructor(
         updateStatus(sessionId, SessionState.Status.RECONNECTING)
         breadcrumb(session.profileId, "attempt started → ${config.host}:${config.port}")
 
+        // #888: mark any connection-reuse siblings sharing session.client as
+        // RECONNECTING up front, BEFORE previousClient.disconnect() closes their
+        // old shell streams. Otherwise each sibling's old reader thread sees
+        // autoReconnect=false and flips the sibling to DISCONNECTED, causing
+        // TerminalViewModel.reconcileSessions() to drop its tab mid-reconnect.
+        val initialSharedClient = session.client
+        val initialSiblings = _sessions.value.values.filter {
+            it.sessionId != sessionId &&
+                it.client === initialSharedClient &&
+                (it.status == SessionState.Status.CONNECTED || it.status == SessionState.Status.DISCONNECTED)
+        }
+        for (sib in initialSiblings) {
+            updateStatus(sib.sessionId, SessionState.Status.RECONNECTING)
+        }
+
         // Proactively mark dependent sessions (that use this as jump host) as RECONNECTING
         // so the UI shows the reconnecting indicator immediately instead of waiting for keepalive timeout
         val dependents = _sessions.value.values.filter { it.jumpSessionId == sessionId }
@@ -1140,31 +1236,24 @@ class SshSessionManager @Inject constructor(
                     hardwareKeySigner = previousClient?.hardwareKeySigner
                 }
                 candidateClient = newClient
+                var verifiedInKex = false
                 val hostKeyEntry = newClient.connectBlocking(
                     config,
                     proxy = proxy,
                     trustedHostCaKeys = runBlocking { hostKeyVerifier.trustedHostCaKeys() },
+                    hostKeyGate = { entry ->
+                        verifyReconnectHostKey(sessionId, entry)
+                        verifiedInKex = true
+                    },
                 )
 
-                // Silent TOFU on reconnect: auto-accept new, abort on change.
-                // A null entry means the host presented a certificate that
-                // JSch verified against a trusted host CA (#133) — nothing
-                // to TOFU.
-                if (hostKeyEntry != null) {
-                    val hkResult = runBlocking { hostKeyVerifier.verify(hostKeyEntry) }
-                    when (hkResult) {
-                        is HostKeyResult.Trusted -> { /* matches — continue */ }
-                        is HostKeyResult.NewHost -> {
-                            runBlocking { hostKeyVerifier.accept(hkResult.entry) }
-                        }
-                        is HostKeyResult.KeyChanged -> {
-                            Log.w(TAG, "Host key changed during reconnect for $sessionId — aborting")
-                            newClient.disconnect()
-                            updateStatus(sessionId, SessionState.Status.ERROR)
-                            return
-                        }
-                    }
-                } else {
+                // Defense-in-depth for test doubles that return a KnownHostEntry
+                // without invoking hostKeyGate: reconnect is strictly fail-closed
+                // (never auto-accepting an unknown or changed key, preventing
+                // CA-to-TOFU MITM downgrade).
+                if (!verifiedInKex && hostKeyEntry != null) {
+                    verifyReconnectHostKey(sessionId, hostKeyEntry)
+                } else if (hostKeyEntry == null) {
                     Log.i(TAG, "Reconnect $sessionId: host verified by trusted CA")
                 }
 
@@ -1247,12 +1336,60 @@ class SshSessionManager @Inject constructor(
 
                 // Reattach shell channels for any connection-reuse sibling sessions
                 // that were sharing previousClient.
+                //
+                // #888: keep both the primary session and all siblings in
+                // RECONNECTING until EVERY sibling shell channel has opened.
+                // Flipping a sibling to CONNECTED inside this loop wakes
+                // McpNearCarrier mid-loop, whose recordTunnelSshPid opens an
+                // `exec` channel on newClient and steals OpenSSH's 10th
+                // MaxSessions slot from the 10th tab.
+                val reattachedSiblingIds = mutableListOf<String>()
+                val failedSiblingIds = mutableListOf<String>()
+                val failedSiblingDetails = mutableListOf<Pair<String, String>>()
+                var activeSiblingClient: SshConnection = newClient
+                val overflowOwnersAssigned = HashSet<SshConnection>()
                 for (sibId in sharedSiblingIds) {
                     val sib = _sessions.value[sibId] ?: continue
                     if (sib.terminalSession != null || sib.shellChannel != null) {
                         runCatching {
                             val oldSibShell = sib.shellChannel
-                            val sibChannel = newClient.openTerminalChannel(sib.remoteCommand, sib.requestPty)
+                            var targetClient: SshConnection = activeSiblingClient
+                            val sibChannel = try {
+                                targetClient.openTerminalChannel(sib.remoteCommand, sib.requestPty)
+                            } catch (firstErr: Exception) {
+                                if (firstErr is SshChannelOpenRejectedException &&
+                                    !config.authMethod.containsFidoKey()
+                                ) {
+                                    val overflow = dialReconnectOverflowClient(
+                                        sessionId = sessionId,
+                                        config = config,
+                                        proxy = proxy,
+                                        previousClient = previousClient,
+                                        currentThread = currentThread,
+                                    ) ?: throw firstErr
+                                    activeSiblingClient = overflow
+                                    targetClient = overflow
+                                    overflow.openTerminalChannel(sib.remoteCommand, sib.requestPty)
+                                } else {
+                                    if (!targetClient.isConnected) throw firstErr
+                                    // One brief retry in case a transient probe/exec channel
+                                    // was releasing the server's last MaxSessions slot.
+                                    Thread.sleep(150)
+                                    targetClient.openTerminalChannel(sib.remoteCommand, sib.requestPty)
+                                }
+                            }
+                            if (targetClient !== newClient) {
+                                val becomeOwner = overflowOwnersAssigned.add(targetClient)
+                                _sessions.update { map ->
+                                    val cur = map[sibId] ?: return@update map
+                                    val ownerCfg = if (becomeOwner) {
+                                        config.copy(authMethod = config.authMethod.deepCopy())
+                                    } else {
+                                        cur.connectionConfig
+                                    }
+                                    map + (sibId to cur.copy(client = targetClient, connectionConfig = ownerCfg))
+                                }
+                            }
                             attachShellChannel(sibId, sibChannel)
                             runCatching { if (oldSibShell?.isConnected == true) oldSibShell.disconnect() }
                             val sibPending = if (sib.remoteCommand == null) {
@@ -1261,11 +1398,20 @@ class SshSessionManager @Inject constructor(
                             if (sibPending.isNotEmpty()) {
                                 sib.terminalSession?.setPendingCommands(sibPending)
                             }
-                            sib.terminalSession?.reconnect(sibChannel, newClient)
-                            updateStatus(sibId, SessionState.Status.CONNECTED)
+                            sib.terminalSession?.reconnect(sibChannel, targetClient)
+                            reattachedSiblingIds.add(sibId)
                         }.onFailure { e ->
                             Log.w(TAG, "Failed to reattach reused sibling session $sibId: ${e.message}")
+                            breadcrumb(session.profileId, "sibling reattach failed ($sibId): ${e.message}")
+                            failedSiblingIds.add(sibId)
+                            val displayName = sib.chosenSessionName?.takeIf { it.isNotBlank() }
+                                ?: sib.label.ifBlank { sibId.take(8) }
+                            val reason = e.message?.takeIf { it.isNotBlank() }
+                                ?: "failed to reopen remote shell"
+                            failedSiblingDetails.add(displayName to reason)
                         }
+                    } else {
+                        reattachedSiblingIds.add(sibId)
                     }
                 }
 
@@ -1285,6 +1431,7 @@ class SshSessionManager @Inject constructor(
                     if (!applyPortForwards(sessionId, forwards)) {
                         Log.w(TAG, "Critical port forward failed to re-bind for $sessionId — retrying")
                         try { newClient.disconnect() } catch (_: Throwable) {}
+                        overflowOwnersAssigned.forEach { c -> runCatching { c.disconnect() } }
                         delayMs = (delayMs * 2).coerceAtMost(RECONNECT_MAX_DELAY_MS)
                         continue
                     }
@@ -1292,14 +1439,70 @@ class SshSessionManager @Inject constructor(
 
                 if (_sessions.value[sessionId] == null || currentThread.isInterrupted) {
                     runCatching { newClient.disconnect() }
+                    overflowOwnersAssigned.forEach { c -> runCatching { c.disconnect() } }
                     return
                 }
 
-                updateStatus(sessionId, SessionState.Status.CONNECTED)
+                // Emit any dropped-sibling notice BEFORE publishing CONNECTED on
+                // _sessions so observers waking on the status transition already
+                // see the buffered UserMessageBus event (avoids a scheduling race
+                // between the reconnect thread and status-polling callers/tests).
+                if (failedSiblingDetails.isNotEmpty()) {
+                    val firstReason = failedSiblingDetails.first().second
+                    val summary = if (failedSiblingDetails.size == 1) {
+                        "Tab '${failedSiblingDetails.single().first}' closed during reconnect: $firstReason"
+                    } else {
+                        val names = failedSiblingDetails.joinToString(", ") { "'${it.first}'" }
+                        "Closed ${failedSiblingDetails.size} tabs ($names) during reconnect: $firstReason"
+                    }
+                    userMessageBus.error(summary)
+                }
+
+                // Atomically publish CONNECTED for the primary session and all
+                // reattached siblings now that every shell channel is open (#888).
+                _sessions.update { map ->
+                    var updated = map
+                    updated[sessionId]?.let { cur ->
+                        updated = updated + (sessionId to cur.copy(status = SessionState.Status.CONNECTED))
+                    }
+                    for (sibId in reattachedSiblingIds) {
+                        updated[sibId]?.let { sib ->
+                            updated = updated + (sibId to sib.copy(status = SessionState.Status.CONNECTED))
+                        }
+                    }
+                    for (sibId in failedSiblingIds) {
+                        updated[sibId]?.let { sib ->
+                            updated = updated + (sibId to sib.copy(
+                                status = SessionState.Status.DISCONNECTED,
+                                shellChannel = null,
+                            ))
+                        }
+                    }
+                    updated
+                }
                 // Post-reconnect hooks (e.g. USB/IP host re-attach). Best-effort —
                 // a failing hook must never abort a successful reconnect.
                 reconnectHooks[sessionId]?.let { hook -> runCatching { runBlocking { hook() } } }
                 Log.d(TAG, "Reconnected $sessionId on attempt $attempt")
+                return
+            } catch (e: SshHostKeyRejectedException) {
+                Log.w(TAG, "${e.message}")
+                runCatching { candidateClient?.disconnect() }
+                val prev = _sessions.value[sessionId]?.client
+                _sessions.update { map ->
+                    var updated = map
+                    updated[sessionId]?.let { cur ->
+                        updated = updated + (sessionId to cur.copy(status = SessionState.Status.ERROR))
+                    }
+                    if (prev != null) {
+                        for ((id, sib) in updated) {
+                            if (id != sessionId && sib.client === prev && sib.status == SessionState.Status.RECONNECTING) {
+                                updated = updated + (id to sib.copy(status = SessionState.Status.DISCONNECTED))
+                            }
+                        }
+                    }
+                    updated
+                }
                 return
             } catch (e: Exception) {
                 runCatching { candidateClient?.disconnect() }
@@ -1313,10 +1516,93 @@ class SshSessionManager @Inject constructor(
         }
 
         Log.d(TAG, "Reconnect failed after $attempt attempts for $sessionId")
-        updateStatus(sessionId, SessionState.Status.DISCONNECTED)
+        val exhaustedClient = _sessions.value[sessionId]?.client
+        _sessions.update { map ->
+            var updated = map
+            updated[sessionId]?.let { cur ->
+                updated = updated + (sessionId to cur.copy(status = SessionState.Status.DISCONNECTED))
+            }
+            if (exhaustedClient != null) {
+                for ((id, sib) in updated) {
+                    if (id != sessionId && sib.client === exhaustedClient && sib.status == SessionState.Status.RECONNECTING) {
+                        updated = updated + (id to sib.copy(status = SessionState.Status.DISCONNECTED))
+                    }
+                }
+            }
+            updated
+        }
         } finally {
             reconnectThreads.remove(sessionId, currentThread)
             reconnectingInFlight.remove(sessionId)
+        }
+    }
+
+    /**
+     * Dial an overflow [SshConnection] during [attemptReconnect] when the
+     * newly-reconnected primary client rejects a sibling shell open with
+     * [SshChannelOpenRejectedException] (e.g. `MaxSessions` was lowered on the
+     * server while sessions were already open, #888). Returns null on any
+     * auth/network/host-key failure so the caller records and surfaces the
+     * original rejection reason.
+     */
+    private fun dialReconnectOverflowClient(
+        sessionId: String,
+        config: ConnectionConfig,
+        proxy: HavenProxy?,
+        previousClient: SshConnection?,
+        currentThread: Thread,
+    ): SshConnection? {
+        val overflow = reconnectClientFactory(config).apply {
+            fidoAuthenticator = previousClient?.fidoAuthenticator
+            openKeychainClients = previousClient?.openKeychainClients
+            hardwareKeySigner = previousClient?.hardwareKeySigner
+        }
+        return try {
+            var verifiedInKex = false
+            val hostKeyEntry = overflow.connectBlocking(
+                config,
+                proxy = proxy,
+                trustedHostCaKeys = runBlocking { hostKeyVerifier.trustedHostCaKeys() },
+                hostKeyGate = { entry ->
+                    verifyReconnectHostKey(sessionId, entry)
+                    verifiedInKex = true
+                },
+            )
+            if (!verifiedInKex && hostKeyEntry != null) {
+                verifyReconnectHostKey(sessionId, hostKeyEntry)
+            }
+            if (_sessions.value[sessionId] == null || currentThread.isInterrupted) {
+                runCatching { overflow.disconnect() }
+                return null
+            }
+            overflow
+        } catch (e: Exception) {
+            Log.w(TAG, "Overflow reconnect dial failed for $sessionId: ${e.message}")
+            runCatching { overflow.disconnect() }
+            null
+        }
+    }
+
+    /**
+     * Fail-closed host-key verification for background reconnects. Rejects both
+     * [HostKeyResult.KeyChanged] and [HostKeyResult.NewHost] before any user
+     * credentials are sent, preventing silent CA-to-TOFU MITM downgrades.
+     */
+    private fun verifyReconnectHostKey(sessionId: String, entry: KnownHostEntry) {
+        when (val hkResult = runBlocking { hostKeyVerifier.verify(entry) }) {
+            is HostKeyResult.Trusted -> {}
+            is HostKeyResult.NewHost -> {
+                throw SshHostKeyRejectedException(
+                    hkResult.entry,
+                    "Unknown host key during reconnect for $sessionId — aborting (refusing silent TOFU)",
+                )
+            }
+            is HostKeyResult.KeyChanged -> {
+                throw SshHostKeyRejectedException(
+                    hkResult.new,
+                    "Host key changed during reconnect for $sessionId — aborting",
+                )
+            }
         }
     }
 
@@ -1515,6 +1801,25 @@ class SshSessionManager @Inject constructor(
     }
 
     fun getSession(sessionId: String): SessionState? = _sessions.value[sessionId]
+
+    /**
+     * Run a lightweight non-interactive one-shot command on a live SSH session's
+     * existing connection. Returns stdout on a non-timed-out exit 0, or null on
+     * any error. [timeoutMs] bounds the whole exec, including stream draining.
+     */
+    suspend fun execCommandOnSession(
+        sessionId: String,
+        command: String,
+        timeoutMs: Long = 10_000,
+    ): String? {
+        val client = _sessions.value[sessionId]?.client ?: return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                val res = client.execCommand(command, timeoutMs)
+                if (res.exitStatus == 0 && !res.timedOut) res.stdout else null
+            }.getOrNull()
+        }
+    }
 
     fun wasSessionRemoved(sessionId: String): Boolean = sessionId in removedSessionIds
 
@@ -2150,7 +2455,7 @@ class SshSessionManager @Inject constructor(
         // Per-session bypass wins over both the manager template and any
         // sessionCommandOverride — this is the "Plain shell" picker path.
         if (session?.bypassSessionManager == true) return null
-        val commandTemplate = manager.command ?: return null
+        if (manager.command == null) return null
         val rawName = session?.chosenSessionName
             ?: session?.label ?: sessionId.take(8)
         val sessionName = SessionManager.sanitizeSessionName(rawName)
@@ -2162,7 +2467,7 @@ class SshSessionManager @Inject constructor(
         if (!override.isNullOrBlank()) {
             return override.replace("{name}", sessionName)
         }
-        return commandTemplate(sessionName)
+        return manager.startCommand(sessionName, session?.remotePlatform ?: RemotePlatform.UNKNOWN)
     }
 
     companion object {

@@ -11,6 +11,7 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 
 /**
  * [Tunnel] implementation for Cisco AnyConnect and ocserv gateways, backed
@@ -35,6 +36,8 @@ class AnyConnectTunnel internal constructor(
     /** The tunnel's user-facing name, for prompts and the notification. */
     val label: String = "",
     authBroker: TunnelAuthBroker? = null,
+    carrierSocksProxy: String? = null,
+    underlayNetworkHandle: Long = 0L,
 ) : Tunnel {
 
     override val lingerAfterRelease: Boolean = config.stayConnected
@@ -57,7 +60,10 @@ class AnyConnectTunnel internal constructor(
     }
 
     private val native: NativeHandle = try {
-        Ocbridge.startTunnelWithPrompter(config.toNativeConfig(), prompter)
+        Ocbridge.startTunnelWithPrompter(
+            config.toNativeConfig(socksProxy = carrierSocksProxy, networkHandle = underlayNetworkHandle),
+            prompter,
+        )
     } catch (e: Exception) {
         throw IOException("AnyConnect: ${e.message}", e)
     }
@@ -176,6 +182,10 @@ private class AnyConnectConnection(
     override val remoteAddress: String?
         get() = runCatching { conn.remoteAddrHost() }.getOrNull()?.takeIf { it.isNotBlank() }
 
+    override fun setSoTimeoutMs(timeoutMs: Int) {
+        runCatching { conn.setDeadlineMs(timeoutMs.toLong()) }
+    }
+
     override val inputStream: InputStream = object : InputStream() {
         private var eof = false
 
@@ -190,7 +200,10 @@ private class AnyConnectConnection(
             if (len == 0) return 0
             val bytes = try {
                 conn.read(len.toLong())
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (isTunnelTimeoutException(e)) {
+                    throw SocketTimeoutException(e.message ?: "AnyConnect read timed out")
+                }
                 eof = true
                 return -1
             }

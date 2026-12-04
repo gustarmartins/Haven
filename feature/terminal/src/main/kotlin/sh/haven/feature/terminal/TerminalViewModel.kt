@@ -21,6 +21,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
+import sh.haven.core.ssh.killCommandOn
+import sh.haven.core.ssh.listCommandOn
 import sh.haven.core.ssh.ConnectionConfig
 import sh.haven.core.ssh.HostKeyResult
 import sh.haven.core.ssh.HostKeyVerifier
@@ -189,45 +191,79 @@ internal fun normalizeCoalescedInput(buffer: List<Byte>): ByteArray {
     return buffer.toByteArray()
 }
 
+internal interface InputFlushScheduler {
+    fun schedule(runnable: Runnable)
+    fun cancel(runnable: Runnable)
+}
+
+private class MainLooperFlushScheduler : InputFlushScheduler {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    override fun schedule(runnable: Runnable) {
+        handler.removeCallbacks(runnable)
+        handler.post(runnable)
+    }
+
+    override fun cancel(runnable: Runnable) {
+        handler.removeCallbacks(runnable)
+    }
+}
+
 /**
- * Coalesces rapid single-byte inputs into one SSH write.
+ * Decide whether an input chunk should join the current coalescing batch.
+ *
+ * Single-byte inputs and non-ESC multi-byte UTF-8 characters (e.g. 2/3/4-byte
+ * CJK or Unicode codepoints emitted per-codepoint during IME commitText bursts)
+ * coalesce so a multi-line paste containing UTF-8 lands in one atomic PTY write
+ * instead of flushing mid-paste while Bash Readline restores kernel ECHO (#911).
+ * Multi-byte escape sequences (CSI/SS3 arrows, Alt-combos, etc., starting with
+ * 0x1B) still flush pending text and dispatch directly.
+ */
+internal fun shouldCoalesceInputChunk(data: ByteArray): Boolean =
+    data.isNotEmpty() && (data.size == 1 || data[0] != 0x1B.toByte())
+
+/**
+ * Coalesces rapid text inputs into one PTY/SSH write.
  *
  * A posted Runnable flushes after the current Handler message, so a
- * burst of 1-byte onKeyboardInput callbacks (IME paste iteration,
- * per-codepoint dispatch) becomes a single sink() call.
+ * burst of onKeyboardInput callbacks (IME paste iteration, per-codepoint
+ * dispatch including multi-byte UTF-8) becomes a single sink() call.
  *
  * Duplicate printable input is no longer guessed here. Gboard's
  * commitText+raw-key echo is dropped in ImeInputView where the
  * callback identity still exists.
  *
- * Multi-byte inputs (toolbar, escape sequences) bypass coalescing.
+ * Multi-byte escape sequences (toolbar, arrows, Alt-combos) bypass coalescing.
  */
-private class InputCoalescer(private val sink: (ByteArray) -> Unit) {
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+internal class InputCoalescer(
+    private val scheduler: InputFlushScheduler = MainLooperFlushScheduler(),
+    private val sink: (ByteArray) -> Unit,
+) {
     private val buffer = mutableListOf<Byte>()
 
     private val flushRunnable = Runnable { flush() }
 
     fun send(data: ByteArray) {
-        if (data.size != 1) {
-            // Multi-byte input (toolbar key combos, etc.) — flush pending then send directly
+        if (data.isEmpty()) return
+        if (!shouldCoalesceInputChunk(data)) {
+            // Multi-byte escape sequence (toolbar key combos, arrows, etc.) — flush pending then send directly
             flush()
             sink(data)
             return
         }
 
         synchronized(buffer) {
-            buffer.add(data[0])
+            for (b in data) {
+                buffer.add(b)
+            }
         }
 
-        // Post flush after the current message so a burst of 1-byte
-        // callbacks is written as one sink() call.
-        handler.removeCallbacks(flushRunnable)
-        handler.post(flushRunnable)
+        // Post flush after the current message so a burst of text callbacks
+        // (1-byte ASCII/CR + multi-byte UTF-8) is written as one sink() call.
+        scheduler.schedule(flushRunnable)
     }
 
     private fun flush() {
-        handler.removeCallbacks(flushRunnable)
+        scheduler.cancel(flushRunnable)
         val bytes: ByteArray
         synchronized(buffer) {
             if (buffer.isEmpty()) return
@@ -284,6 +320,11 @@ data class TerminalTab(
      *  tab strip uses it to let the user's multiplexer labelling win over
      *  program-set OSC titles when that preference is on. */
     val multiplexerName: String? = null,
+    /** The connection this tab belongs to (its profile/session label), kept
+     *  apart from [label] because a session-manager rename replaces that.
+     *  The tab strip shows it under the title when the two differ. Null for
+     *  on-device shells, which have no machine to name. */
+    val hostLabel: String? = null,
     /** Post-attach session-manager verification result (#731). Non-null when
      *  the shell came up but the session manager didn't (not installed / the
      *  start command failed), so the terminal can say why the user landed in
@@ -306,6 +347,16 @@ data class SudoPasswordEntryRequest(
     val sessionId: String,
     val profileId: String,
     val profileLabel: String,
+)
+
+/** Negotiated SSH crypto & optional server audit state for the Session security dialog. */
+data class SessionSecurityUi(
+    val sessionId: String,
+    val label: String,
+    val negotiated: sh.haven.core.ssh.SshNegotiatedCrypto?,
+    val auditing: Boolean = false,
+    val serverReport: sh.haven.core.ssh.ServerCryptoReport? = null,
+    val auditError: String? = null,
 )
 
 /** VNC connection info for the active terminal's host. */
@@ -336,19 +387,7 @@ class TerminalViewModel @Inject constructor(
     private val localSessionManager: sh.haven.core.local.LocalSessionManager,
     private val umlGuestManager: sh.haven.core.local.uml.UmlGuestManager,
     private val hostKeyVerifier: HostKeyVerifier,
-    /**
-     * Security-key (FIDO2/SK) authenticator, wired onto the SshClients built
-     * for new sessions/tabs below. Without it an SK-key profile NPEs in
-     * SshClient.addFidoIdentity when opening a second session (the primary
-     * connect path in ConnectionsViewModel already wires this).
-     */
     private val fidoAuthenticator: sh.haven.core.fido.FidoAuthenticator,
-    /**
-     * Security-chip SSH key signer, wired onto the SshClients built for new
-     * sessions/tabs: a stored config can carry a HardwareKey auth method (a
-     * profile with a chip key pinned), and without the signer its connect
-     * fails with "no HardwareSshKeySigner configured".
-     */
     private val keystoreSshKeySigner: sh.haven.core.ssh.KeystoreSshKeySigner,
     private val preferencesRepository: UserPreferencesRepository,
     private val inlineImageConsent: InlineImageConsentRegistry,
@@ -356,30 +395,77 @@ class TerminalViewModel @Inject constructor(
     private val tunnelResolver: sh.haven.core.tunnel.TunnelResolver,
     private val agentUiCommandBus: sh.haven.core.data.agent.AgentUiCommandBus,
     private val userMessageBus: sh.haven.core.data.message.UserMessageBus,
-    /**
-     * Coordinator for the paperclip "attach" flow — see
-     * [sh.haven.feature.sftp.attach.TerminalAttachCoordinator]. Singleton-
-     * scoped, shared with [sh.haven.feature.sftp.SftpViewModel] so the
-     * SFTP screen renders the folder picker while this VM awaits the
-     * destination choice.
-     */
     val attachCoordinator: sh.haven.feature.sftp.attach.TerminalAttachCoordinator,
-    /**
-     * Singleton index of live terminal handles by sessionId. Populated
-     * on tab creation here and on selection/scroll controller hook from
-     * [TerminalScreen]; consumed by the MCP agent transport so it can
-     * inspect / drive the terminal without going through a Compose scope.
-     */
     val terminalSessionRegistry: sh.haven.feature.terminal.agent.TerminalSessionRegistry,
-    /** Owns SSH emulators created at connect time; the VM adopts them (#290 issue #2). */
     private val sshEmulatorOwner: SshTerminalEmulatorOwner,
-    /** ZXing-backed barcode / QR decoder; bitmap-in, string-or-null-out. */
     private val barcodeDecoder: sh.haven.core.scan.BarcodeDecoder,
-    /** Tesseract-backed OCR engine; bitmap-in, string-or-null-out. */
     private val textRecognizer: sh.haven.core.scan.TextRecognizer,
-    /** Hardware-backed biometric unlocker for sudo password autofill. */
     private val sudoPasswordUnlocker: SudoPasswordUnlocker,
+    private val pairedMutinyPeerRepository: sh.haven.core.data.agent.PairedMutinyPeerRepository?,
+    private val mutinyPeerClient: sh.haven.core.tunnel.mutiny.MutinyPeerClient?,
+    private val mcpStatusHolder: sh.haven.core.data.agent.McpStatusHolder?,
 ) : ViewModel() {
+
+    internal constructor(
+        appContext: android.content.Context,
+        sessionManager: SshSessionManager,
+        sshSessionAttacher: sh.haven.core.ssh.SshSessionAttacher,
+        reticulumSessionManager: ReticulumSessionManager,
+        moshSessionManager: MoshSessionManager,
+        etSessionManager: EtSessionManager,
+        btSerialSessionManager: sh.haven.core.btserial.BtSerialSessionManager,
+        bleSerialSessionManager: sh.haven.core.bleserial.BleSerialSessionManager,
+        usbSerialSessionManager: sh.haven.core.usbserial.UsbSerialSessionManager,
+        usbBroker: sh.haven.core.usb.UsbBroker,
+        localSessionManager: sh.haven.core.local.LocalSessionManager,
+        umlGuestManager: sh.haven.core.local.uml.UmlGuestManager,
+        hostKeyVerifier: HostKeyVerifier,
+        fidoAuthenticator: sh.haven.core.fido.FidoAuthenticator,
+        keystoreSshKeySigner: sh.haven.core.ssh.KeystoreSshKeySigner,
+        preferencesRepository: UserPreferencesRepository,
+        inlineImageConsent: InlineImageConsentRegistry,
+        connectionRepository: sh.haven.core.data.repository.ConnectionRepository,
+        tunnelResolver: sh.haven.core.tunnel.TunnelResolver,
+        agentUiCommandBus: sh.haven.core.data.agent.AgentUiCommandBus,
+        userMessageBus: sh.haven.core.data.message.UserMessageBus,
+        attachCoordinator: sh.haven.feature.sftp.attach.TerminalAttachCoordinator,
+        terminalSessionRegistry: sh.haven.feature.terminal.agent.TerminalSessionRegistry,
+        sshEmulatorOwner: SshTerminalEmulatorOwner,
+        barcodeDecoder: sh.haven.core.scan.BarcodeDecoder,
+        textRecognizer: sh.haven.core.scan.TextRecognizer,
+        sudoPasswordUnlocker: SudoPasswordUnlocker,
+    ) : this(
+        appContext,
+        sessionManager,
+        sshSessionAttacher,
+        reticulumSessionManager,
+        moshSessionManager,
+        etSessionManager,
+        btSerialSessionManager,
+        bleSerialSessionManager,
+        usbSerialSessionManager,
+        usbBroker,
+        localSessionManager,
+        umlGuestManager,
+        hostKeyVerifier,
+        fidoAuthenticator,
+        keystoreSshKeySigner,
+        preferencesRepository,
+        inlineImageConsent,
+        connectionRepository,
+        tunnelResolver,
+        agentUiCommandBus,
+        userMessageBus,
+        attachCoordinator,
+        terminalSessionRegistry,
+        sshEmulatorOwner,
+        barcodeDecoder,
+        textRecognizer,
+        sudoPasswordUnlocker,
+        pairedMutinyPeerRepository = null,
+        mutinyPeerClient = null,
+        mcpStatusHolder = null,
+    )
 
     private val _sudoPasswordEntryPrompt = MutableStateFlow<SudoPasswordEntryRequest?>(null)
     val sudoPasswordEntryPrompt: StateFlow<SudoPasswordEntryRequest?> = _sudoPasswordEntryPrompt.asStateFlow()
@@ -897,6 +983,42 @@ class TerminalViewModel @Inject constructor(
             available
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    data class MenuSession internal constructor(
+        val name: String,
+        val tmuxId: String?,
+        internal val connection: sh.haven.core.ssh.SshConnection,
+    )
+
+    suspend fun listMenuSessions(tabId: String): List<MenuSession> = withContext(Dispatchers.IO) {
+        val session = sessionManager.getSession(tabId) ?: return@withContext emptyList()
+        val manager = session.sessionManager
+        val command = if (manager == SessionManager.TMUX) {
+            sh.haven.core.ssh.tmuxListWithIdsCommand
+        } else manager.listCommandOn(session.client) ?: return@withContext emptyList()
+        val result = session.client.execCommand(command)
+        if (result.exitStatus != 0) return@withContext emptyList()
+        if (manager != SessionManager.TMUX) {
+            return@withContext SessionManager.parseSessionList(manager, result.stdout).map {
+                MenuSession(it, null, session.client)
+            }
+        }
+        result.stdout.lineSequence().mapNotNull { line ->
+            val id = line.substringBefore(' ')
+            val name = line.substringAfter(' ', "")
+            if (name.isEmpty() || !Regex("""[$][0-9]+""").matches(id)) null
+            else MenuSession(name, id, session.client)
+        }.toList()
+    }
+
+    suspend fun killMenuSession(tabId: String, target: MenuSession) = withContext(Dispatchers.IO) {
+        val id = requireNotNull(target.tmuxId)
+        check(listMenuSessions(tabId).any {
+            it.connection === target.connection && it.tmuxId == id && it.name == target.name
+        }) { "The session changed. Reopen the session list." }
+        val result = target.connection.execCommand(sh.haven.core.ssh.tmuxKillByIdCommand(id))
+        check(result.exitStatus == 0) { result.stderr.trim().ifEmpty { "tmux could not end the session." } }
+    }
+
     /** Remote session manager session names (tmux/zellij/screen) for the active tab's connection. */
     private val _remoteSessionNames = MutableStateFlow<List<String>>(emptyList())
     val remoteSessionNames: StateFlow<List<String>> = _remoteSessionNames.asStateFlow()
@@ -936,7 +1058,8 @@ class TerminalViewModel @Inject constructor(
         val client = session.client
         viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { client.execCommand(listCmd) }
+                val platformListCmd = sshSessionMgr.listCommandOn(client) ?: listCmd
+                val result = withContext(Dispatchers.IO) { client.execCommand(platformListCmd) }
                 _remoteSessionNames.value = if (result.exitStatus == 0) {
                     SessionManager.parseSessionList(sshSessionMgr, result.stdout)
                 } else {
@@ -1420,6 +1543,7 @@ class TerminalViewModel @Inject constructor(
                     profileId = session.profileId,
                     colorTag = profile?.colorTag ?: 0,
                     label = tabLabel,
+                    hostLabel = session.label,
                     transportType = source.transportType,
                     emulator = emulator,
                     mouseMode = mouseTracker.mouseMode,
@@ -1493,8 +1617,17 @@ class TerminalViewModel @Inject constructor(
                         val last = stripped.last()
                         if (last == '$' || last == '#' || last == '%' || last == '>') {
                             if (pendingSent.compareAndSet(false, true)) {
-                                Log.d(TAG, "${source.transportType}: shell prompt detected ('$last'), sending session manager command")
-                                handleRef[0]?.sendInput((initialCmd + "\n").toByteArray())
+                                // A full-screen program is already up, so the login
+                                // shell went straight into one and this is not a
+                                // prompt: typing the start command would put it into
+                                // whatever has focus in there. Same guard as the SSH
+                                // path (TerminalSession.sendNextPendingCommand).
+                                if (mouseTracker.altScreen.value) {
+                                    Log.d(TAG, "${source.transportType}: full-screen program already running, not sending session manager command")
+                                } else {
+                                    Log.d(TAG, "${source.transportType}: shell prompt detected ('$last'), sending session manager command")
+                                    handleRef[0]?.sendInput((initialCmd + "\n").toByteArray())
+                                }
                             }
                         }
                     }
@@ -1534,6 +1667,7 @@ class TerminalViewModel @Inject constructor(
                     profileId = session.profileId,
                     colorTag = profile?.colorTag ?: 0,
                     label = tabLabel,
+                    hostLabel = session.label,
                     transportType = source.transportType,
                     emulator = emulator,
                     mouseMode = mouseTracker.mouseMode,
@@ -2070,6 +2204,7 @@ class TerminalViewModel @Inject constructor(
                     profileId = session.profileId,
                     colorTag = sshProfile?.colorTag ?: 0,
                     label = tabLabel,
+                    hostLabel = session.label,
                     transportType = "SSH",
                     emulator = b.emulator,
                     mouseMode = b.mouseTracker.mouseMode,
@@ -2098,6 +2233,9 @@ class TerminalViewModel @Inject constructor(
                 )
             )
             trackedSessionIds.add(sessionId)
+            if (session.sessionManager == SessionManager.TMUX && !session.chosenSessionName.isNullOrBlank()) {
+                probeAndAdvertiseSharedTmuxPeer(sessionId, session.profileId, session.chosenSessionName!!)
+            }
         }
 
         // Create tabs for new Reticulum sessions
@@ -2176,6 +2314,7 @@ class TerminalViewModel @Inject constructor(
                     profileId = session.profileId,
                     colorTag = rnsProfile?.colorTag ?: 0,
                     label = tabLabel,
+                    hostLabel = session.label,
                     transportType = "RETICULUM",
                     emulator = emulator,
                     mouseMode = rnsMouseTracker.mouseMode,
@@ -2887,6 +3026,11 @@ class TerminalViewModel @Inject constructor(
                     prootDistroId = existingSession?.prootDistroId ?: profile?.prootDistroId,
                     desktopEnv = desktopEnv,
                     localShellMode = shellMode,
+                    localShellRoot = existingSession?.localShellRoot ?: profile?.localShellRoot ?: false,
+                    localWorkingDir = existingSession?.localWorkingDir ?: profile?.localWorkingDir,
+                    localColorPrompt = existingSession?.localColorPrompt ?: profile?.localColorPrompt ?: false,
+                    localCustomPs1 = existingSession?.localCustomPs1 ?: profile?.localCustomPs1,
+                    localShellCommand = existingSession?.localShellCommand ?: profile?.localShellCommand,
                 )
                 if (plain) plainSessionIds.add(sessionId)
                 localSessionManager.connectSession(sessionId)
@@ -3039,6 +3183,14 @@ class TerminalViewModel @Inject constructor(
         }
     }
 
+    internal var sshClientFactory: () -> SshClient = {
+        SshClient().apply {
+            fidoAuthenticator = this@TerminalViewModel.fidoAuthenticator
+            hardwareKeySigner = this@TerminalViewModel.keystoreSshKeySigner
+            openKeychainClients = OpenKeychainClientFactory.from(appContext)
+        }
+    }
+
     /**
      * Add a new SSH tab for a profile by creating a fresh connection.
      * Called from [addTab] (clone current tab) and from the Connections screen
@@ -3063,6 +3215,7 @@ class TerminalViewModel @Inject constructor(
 
         viewModelScope.launch {
             _newTabLoading.value = true
+            var reusedClientChannelRejected = false
             // Named-reattach path (workspace restore / OpenTerminalSession with
             // a session name): the shared SshSessionAttacher rides the live
             // connection and is idempotent — relaunching a workspace reselects
@@ -3082,10 +3235,16 @@ class TerminalViewModel @Inject constructor(
                     return@launch
                 }
                 if (attach is sh.haven.core.ssh.SshSessionAttacher.Result.Failed) {
-                    _newTabMessage.value =
-                        appContext.getString(R.string.terminal_new_tab_connection_failed, attach.message)
-                    _newTabLoading.value = false
-                    return@launch
+                    if (attach.channelRejected && !config.authMethod.containsFidoKey()) {
+                        // #888: shared SSH client hit MaxSessions — fall through with
+                        // reuse suppressed so this named session dials an overflow client.
+                        reusedClientChannelRejected = true
+                    } else {
+                        _newTabMessage.value =
+                            appContext.getString(R.string.terminal_new_tab_connection_failed, attach.message)
+                        _newTabLoading.value = false
+                        return@launch
+                    }
                 }
             }
             // Reuse a live SSH connection to this profile instead of dialing a
@@ -3101,13 +3260,19 @@ class TerminalViewModel @Inject constructor(
             // an auto-opened jump host or a jump carrier whose terminal tab was
             // closed via closeShellOnly, #764), attach a shell directly to that
             // session instead of registering a second session and dialing again.
-            val existingShellLess = sessionManager.getSessionsForProfile(profileId).firstOrNull {
-                !it.headless &&
-                    it.status == SessionState.Status.CONNECTED &&
-                    it.shellChannel == null &&
-                    it.terminalSession == null
+            val existingShellLess = if (reusedClientChannelRejected) {
+                null
+            } else {
+                sessionManager.getSessionsForProfile(profileId).firstOrNull {
+                    !it.headless &&
+                        it.status == SessionState.Status.CONNECTED &&
+                        it.shellChannel == null &&
+                        it.terminalSession == null
+                }
             }
-            val reuseClient = if (existingShellLess != null) {
+            val reuseClient = if (reusedClientChannelRejected) {
+                null
+            } else if (existingShellLess != null) {
                 existingShellLess.client
             } else if (
                 connectionRepository.getById(profileId)?.tunnelConfigId != null ||
@@ -3118,13 +3283,9 @@ class TerminalViewModel @Inject constructor(
                 // racing a second dial.
                 sessionManager.awaitReusableClient(profileId)
             } else null
-            val client = reuseClient ?: SshClient().apply {
-                fidoAuthenticator = this@TerminalViewModel.fidoAuthenticator
-                hardwareKeySigner = this@TerminalViewModel.keystoreSshKeySigner
-                openKeychainClients = OpenKeychainClientFactory.from(appContext)
-            }
+            var activeClient = reuseClient ?: sshClientFactory()
             val sessionId = existingShellLess?.sessionId
-                ?: sessionManager.registerSession(profileId, label, client)
+                ?: sessionManager.registerSession(profileId, label, activeClient)
             try {
                 if (existingShellLess != null) {
                     Log.i(TAG, "Opening shell on existing shell-less session $sessionId for $label")
@@ -3140,36 +3301,72 @@ class TerminalViewModel @Inject constructor(
                     // through the tunnel.
                     val proxy = connectionRepository.getById(profileId)
                         ?.let { tunnelResolver.havenProxy(it) }
-                    val hostKeyEntry = withContext(Dispatchers.IO) {
-                        client.connect(config, proxy = proxy, trustedHostCaKeys = hostKeyVerifier.trustedHostCaKeys())
+                    var verifiedInKex = false
+                    var rejectedChanged: Boolean? = null
+                    val hostKeyEntry = try {
+                        withContext(Dispatchers.IO) {
+                            activeClient.connect(
+                                config,
+                                proxy = proxy,
+                                trustedHostCaKeys = hostKeyVerifier.trustedHostCaKeys(),
+                                hostKeyGate = { entry ->
+                                    when (hostKeyVerifier.verify(entry)) {
+                                        is HostKeyResult.Trusted -> verifiedInKex = true
+                                        is HostKeyResult.NewHost -> {
+                                            rejectedChanged = false
+                                            throw sh.haven.core.ssh.SshHostKeyRejectedException(entry)
+                                        }
+                                        is HostKeyResult.KeyChanged -> {
+                                            rejectedChanged = true
+                                            throw sh.haven.core.ssh.SshHostKeyRejectedException(entry)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    } catch (_: sh.haven.core.ssh.SshHostKeyRejectedException) {
+                        activeClient.disconnect()
+                        sessionManager.removeSession(sessionId)
+                        val changed = rejectedChanged == true
+                        Log.w(
+                            TAG,
+                            "${if (changed) "Host key changed" else "Unknown host key"} for ${LogRedact.host(config.host, config.port)} — aborting new tab",
+                        )
+                        _newTabMessage.value = appContext.getString(
+                            if (changed) R.string.terminal_new_tab_host_key_changed else R.string.terminal_new_tab_host_key_unknown,
+                            "${config.host}:${config.port}",
+                        )
+                        _newTabLoading.value = false
+                        return@launch
                     }
 
-                    // Silent TOFU is fail-closed: a new tab never silently trusts
-                    // an unknown or changed host key; the user establishes trust
-                    // via an interactive connect (host-key prompt). (#5)
-                    when (val hkResult = if (hostKeyEntry == null) HostKeyResult.Trusted else hostKeyVerifier.verify(hostKeyEntry)) {
-                        is HostKeyResult.Trusted -> { /* matches — continue */ }
-                        is HostKeyResult.NewHost -> {
-                            client.disconnect()
-                            sessionManager.removeSession(sessionId)
-                            Log.w(TAG, "Unknown host key for ${LogRedact.host(config.host, config.port)} — aborting new tab")
-                            _newTabMessage.value = appContext.getString(
-                                R.string.terminal_new_tab_host_key_unknown,
-                                "${config.host}:${config.port}",
-                            )
-                            _newTabLoading.value = false
-                            return@launch
-                        }
-                        is HostKeyResult.KeyChanged -> {
-                            client.disconnect()
-                            sessionManager.removeSession(sessionId)
-                            Log.w(TAG, "Host key changed for ${LogRedact.host(config.host, config.port)} — aborting new tab")
-                            _newTabMessage.value = appContext.getString(
-                                R.string.terminal_new_tab_host_key_changed,
-                                "${config.host}:${config.port}",
-                            )
-                            _newTabLoading.value = false
-                            return@launch
+                    // Defense-in-depth for unit-test mocks that return a KnownHostEntry
+                    // without invoking hostKeyGate (#5).
+                    if (!verifiedInKex) {
+                        when (if (hostKeyEntry == null) HostKeyResult.Trusted else hostKeyVerifier.verify(hostKeyEntry)) {
+                            is HostKeyResult.Trusted -> { /* matches — continue */ }
+                            is HostKeyResult.NewHost -> {
+                                activeClient.disconnect()
+                                sessionManager.removeSession(sessionId)
+                                Log.w(TAG, "Unknown host key for ${LogRedact.host(config.host, config.port)} — aborting new tab")
+                                _newTabMessage.value = appContext.getString(
+                                    R.string.terminal_new_tab_host_key_unknown,
+                                    "${config.host}:${config.port}",
+                                )
+                                _newTabLoading.value = false
+                                return@launch
+                            }
+                            is HostKeyResult.KeyChanged -> {
+                                activeClient.disconnect()
+                                sessionManager.removeSession(sessionId)
+                                Log.w(TAG, "Host key changed for ${LogRedact.host(config.host, config.port)} — aborting new tab")
+                                _newTabMessage.value = appContext.getString(
+                                    R.string.terminal_new_tab_host_key_changed,
+                                    "${config.host}:${config.port}",
+                                )
+                                _newTabLoading.value = false
+                                return@launch
+                            }
                         }
                     }
 
@@ -3200,14 +3397,30 @@ class TerminalViewModel @Inject constructor(
                     finishNewSshTab(sessionId)
                     return@launch
                 }
-                val listCmd = sshSessionMgr.listCommand
+                val listCmd = sshSessionMgr.listCommandOn(activeClient)
                 if (preselectedSessionName == null && listCmd != null) {
                     val existingSessions = withContext(Dispatchers.IO) {
                         try {
-                            val result = client.execCommand(listCmd)
+                            val result = activeClient.execCommand(listCmd)
                             if (result.exitStatus == 0) {
                                 SessionManager.parseSessionList(sshSessionMgr, result.stdout)
                             } else emptyList()
+                        } catch (_: sh.haven.core.ssh.SshChannelOpenRejectedException) {
+                            if (sessionManager.isClientShared(sessionId)) {
+                                val overflow = dialOverflowClientForSession(sessionId)
+                                if (overflow != null) {
+                                    activeClient = overflow
+                                    return@withContext try {
+                                        val retry = overflow.execCommand(listCmd)
+                                        if (retry.exitStatus == 0) {
+                                            SessionManager.parseSessionList(sshSessionMgr, retry.stdout)
+                                        } else emptyList()
+                                    } catch (_: Exception) {
+                                        emptyList()
+                                    }
+                                }
+                            }
+                            emptyList()
                         } catch (_: Exception) {
                             emptyList()
                         }
@@ -3306,13 +3519,14 @@ class TerminalViewModel @Inject constructor(
 
     /** Open a new tab attached to a named remote session (tmux/zellij/screen).
      *  Creates a new SSH connection to the same profile and attaches to the named session. */
-    fun openRemoteSession(profileId: String, sessionName: String) {
+    fun openRemoteSession(profileId: String, sessionName: String, sessionManagerOverride: SessionManager? = null) {
         val configPair = sessionManager.getConnectionConfigForProfile(profileId)
         if (configPair == null) {
             _newTabMessage.value = appContext.getString(R.string.terminal_new_tab_no_config)
             return
         }
-        val (config, sshSessionMgr) = configPair
+        val (config, configuredSessionMgr) = configPair
+        val sshSessionMgr = sessionManagerOverride ?: configuredSessionMgr
         val existingTab = _tabs.value.firstOrNull { it.profileId == profileId }
         val label = existingTab?.label ?: config.host
 
@@ -3346,30 +3560,62 @@ class TerminalViewModel @Inject constructor(
                     // Route through the profile's tunnel / proxy (see addSshTabForProfile).
                     val proxy = connectionRepository.getById(profileId)
                         ?.let { tunnelResolver.havenProxy(it) }
-                    val hostKeyEntry = withContext(Dispatchers.IO) { client.connect(config, proxy = proxy, trustedHostCaKeys = hostKeyVerifier.trustedHostCaKeys()) }
-                    when (val hkResult = if (hostKeyEntry == null) HostKeyResult.Trusted else hostKeyVerifier.verify(hostKeyEntry)) {
-                        is HostKeyResult.Trusted -> {}
-                        is HostKeyResult.NewHost -> {
-                            // Fail closed on an unknown host in the silent new-tab
-                            // path; trust is established interactively. (#5)
-                            client.disconnect()
-                            sessionManager.removeSession(sessionId)
-                            _newTabMessage.value = appContext.getString(
-                                R.string.terminal_new_tab_host_key_unknown,
-                                "${config.host}:${config.port}",
+                    var verifiedInKex = false
+                    var rejectedChanged: Boolean? = null
+                    val hostKeyEntry = try {
+                        withContext(Dispatchers.IO) {
+                            client.connect(
+                                config,
+                                proxy = proxy,
+                                trustedHostCaKeys = hostKeyVerifier.trustedHostCaKeys(),
+                                hostKeyGate = { entry ->
+                                    when (hostKeyVerifier.verify(entry)) {
+                                        is HostKeyResult.Trusted -> verifiedInKex = true
+                                        is HostKeyResult.NewHost -> {
+                                            rejectedChanged = false
+                                            throw sh.haven.core.ssh.SshHostKeyRejectedException(entry)
+                                        }
+                                        is HostKeyResult.KeyChanged -> {
+                                            rejectedChanged = true
+                                            throw sh.haven.core.ssh.SshHostKeyRejectedException(entry)
+                                        }
+                                    }
+                                },
                             )
-                            _newTabLoading.value = false
-                            return@launch
                         }
-                        is HostKeyResult.KeyChanged -> {
-                            client.disconnect()
-                            sessionManager.removeSession(sessionId)
-                            _newTabMessage.value = appContext.getString(
-                                R.string.terminal_new_tab_host_key_changed,
-                                "${config.host}:${config.port}",
-                            )
-                            _newTabLoading.value = false
-                            return@launch
+                    } catch (_: sh.haven.core.ssh.SshHostKeyRejectedException) {
+                        client.disconnect()
+                        sessionManager.removeSession(sessionId)
+                        _newTabMessage.value = appContext.getString(
+                            if (rejectedChanged == true) R.string.terminal_new_tab_host_key_changed else R.string.terminal_new_tab_host_key_unknown,
+                            "${config.host}:${config.port}",
+                        )
+                        _newTabLoading.value = false
+                        return@launch
+                    }
+                    if (!verifiedInKex) {
+                        when (if (hostKeyEntry == null) HostKeyResult.Trusted else hostKeyVerifier.verify(hostKeyEntry)) {
+                            is HostKeyResult.Trusted -> {}
+                            is HostKeyResult.NewHost -> {
+                                client.disconnect()
+                                sessionManager.removeSession(sessionId)
+                                _newTabMessage.value = appContext.getString(
+                                    R.string.terminal_new_tab_host_key_unknown,
+                                    "${config.host}:${config.port}",
+                                )
+                                _newTabLoading.value = false
+                                return@launch
+                            }
+                            is HostKeyResult.KeyChanged -> {
+                                client.disconnect()
+                                sessionManager.removeSession(sessionId)
+                                _newTabMessage.value = appContext.getString(
+                                    R.string.terminal_new_tab_host_key_changed,
+                                    "${config.host}:${config.port}",
+                                )
+                                _newTabLoading.value = false
+                                return@launch
+                            }
                         }
                     }
                     sessionManager.storeConnectionConfig(sessionId, config, sshSessionMgr)
@@ -3460,15 +3706,17 @@ class TerminalViewModel @Inject constructor(
         // Session names come from server-controlled `tmux ls`/`screen -ls` output
         // and a free-form rename field; sanitize before they reach the `sh -c '…'`
         // command template, mirroring buildSessionManagerCommand. (#208 finding 5)
-        val killCmd = sel.manager.killCommand?.invoke(sanitizeSessionName(sessionName)) ?: return
+        if (sel.manager.killCommand == null) return
         val session = sessionManager.getSession(sel.sessionId) ?: return
 
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
+                    val killCmd = sel.manager.killCommandOn(session.client, sanitizeSessionName(sessionName))
+                        ?: return@withContext
                     session.client.execCommand(killCmd)
                 }
-                val listCmd = sel.manager.listCommand ?: return@launch
+                val listCmd = sel.manager.listCommandOn(session.client) ?: return@launch
                 val updated = withContext(Dispatchers.IO) {
                     try {
                         val result = session.client.execCommand(listCmd)
@@ -3512,7 +3760,7 @@ class TerminalViewModel @Inject constructor(
                 } else null
                 // Give the session manager a moment to propagate the rename
                 kotlinx.coroutines.delay(500)
-                val listCmd = sel.manager.listCommand ?: return@launch
+                val listCmd = sel.manager.listCommandOn(session.client) ?: return@launch
                 val updated = withContext(Dispatchers.IO) {
                     try {
                         val result = session.client.execCommand(listCmd)
@@ -3599,6 +3847,58 @@ class TerminalViewModel @Inject constructor(
 
     fun dismissWhereabouts() {
         _whereaboutsUi.value = null
+    }
+
+    private val _sessionSecurityUi = MutableStateFlow<SessionSecurityUi?>(null)
+    val sessionSecurityUi: StateFlow<SessionSecurityUi?> = _sessionSecurityUi.asStateFlow()
+
+    /** Session security is available for live SSH tabs (whose connection exposes negotiated crypto). */
+    fun canShowSessionSecurity(sessionId: String): Boolean =
+        sessionManager.getSession(sessionId) != null
+
+    fun beginShowSessionSecurity(sessionId: String) {
+        val ssh = sessionManager.getSession(sessionId) ?: return
+        _sessionSecurityUi.value = SessionSecurityUi(
+            sessionId = sessionId,
+            label = ssh.label,
+            negotiated = ssh.client.negotiatedCrypto,
+        )
+    }
+
+    fun dismissSessionSecurity() {
+        _sessionSecurityUi.value = null
+    }
+
+    fun runServerCryptoAudit(sessionId: String) {
+        val current = _sessionSecurityUi.value ?: return
+        if (current.sessionId != sessionId || current.auditing) return
+        _sessionSecurityUi.value = current.copy(auditing = true, auditError = null)
+        viewModelScope.launch {
+            val ssh = sessionManager.getSession(sessionId)
+            val negotiated = ssh?.client?.negotiatedCrypto ?: current.negotiated
+            val stdout = sessionManager.execCommandOnSession(
+                sessionId = sessionId,
+                command = sh.haven.core.ssh.SshCryptoAudit.SERVER_AUDIT_COMMAND,
+                timeoutMs = 10_000L,
+            )
+            val latest = _sessionSecurityUi.value
+            if (latest == null || latest.sessionId != sessionId) return@launch
+            if (stdout == null) {
+                _sessionSecurityUi.value = latest.copy(
+                    negotiated = negotiated,
+                    auditing = false,
+                    auditError = appContext.getString(R.string.terminal_security_audit_failed),
+                )
+            } else {
+                val report = sh.haven.core.ssh.SshCryptoAudit.parseServerCryptoAudit(stdout, negotiated)
+                _sessionSecurityUi.value = latest.copy(
+                    negotiated = negotiated,
+                    auditing = false,
+                    serverReport = report,
+                    auditError = null,
+                )
+            }
+        }
     }
 
     /** Details is available for any SSH-family terminal tab. */
@@ -3959,8 +4259,18 @@ class TerminalViewModel @Inject constructor(
         // .finishConnect): only add + select the tab on a confirmed live shell;
         // on an immediate shell-close show a clear, navigation-surviving error
         // instead of leaving a blank tab / stranding on another. (#215 follow-up)
-        val outcome = withContext(Dispatchers.IO) {
+        var outcome = withContext(Dispatchers.IO) {
             sessionManager.openShellAndAwaitReady(sessionId)
+        }
+        // #888: when a reused SSH connection hits OpenSSH's MaxSessions cap (10
+        // by default), dial an overflow SshClient for this tab (unless auth
+        // requires an interactive FIDO touch that TerminalScreen cannot prompt)
+        // so tab #11+ opens cleanly and subsequent tabs ride the new client.
+        if (outcome is sh.haven.core.ssh.ShellOutcome.Failed &&
+            outcome.channelRejected &&
+            sessionManager.isClientShared(sessionId)
+        ) {
+            outcome = retryShellOnOverflowClient(sessionId) ?: outcome
         }
         when (outcome) {
             is sh.haven.core.ssh.ShellOutcome.Ready -> {
@@ -3978,4 +4288,413 @@ class TerminalViewModel @Inject constructor(
             }
         }
     }
+
+    private suspend fun retryShellOnOverflowClient(sessionId: String): sh.haven.core.ssh.ShellOutcome? {
+        dialOverflowClientForSession(sessionId) ?: return null
+        return try {
+            withContext(Dispatchers.IO) {
+                sessionManager.openShellAndAwaitReady(sessionId)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Overflow SSH shell open failed for $sessionId: ${e.message}")
+            null
+        }
+    }
+
+    private suspend fun dialOverflowClientForSession(sessionId: String): SshClient? {
+        val current = sessionManager.getSession(sessionId) ?: return null
+        val profileId = current.profileId
+        val (config, sshSessionMgr) = sessionManager.getConnectionConfigForProfile(profileId) ?: return null
+        if (config.authMethod.containsFidoKey()) return null
+        val overflowClient = sshClientFactory()
+        return try {
+            Log.i(TAG, "Shared SSH client reached MaxSessions for ${LogRedact.of(current.label)} — dialing overflow client (#888)")
+            val proxy = connectionRepository.getById(profileId)?.let { tunnelResolver.havenProxy(it) }
+            var verifiedInKex = false
+            val hostKeyEntry = withContext(Dispatchers.IO) {
+                overflowClient.connect(
+                    config,
+                    proxy = proxy,
+                    trustedHostCaKeys = hostKeyVerifier.trustedHostCaKeys(),
+                    hostKeyGate = { entry ->
+                        if (hostKeyVerifier.verify(entry) !is HostKeyResult.Trusted) {
+                            throw sh.haven.core.ssh.SshHostKeyRejectedException(entry)
+                        }
+                        verifiedInKex = true
+                    },
+                )
+            }
+            if (!verifiedInKex) {
+                val hkResult = if (hostKeyEntry == null) HostKeyResult.Trusted else hostKeyVerifier.verify(hostKeyEntry)
+                if (hkResult !is HostKeyResult.Trusted) {
+                    overflowClient.disconnect()
+                    return null
+                }
+            }
+            val chosenName = current.chosenSessionName
+            val bypassMgr = current.bypassSessionManager
+            sessionManager.replaceSessionClient(sessionId, overflowClient)
+            sessionManager.storeConnectionConfig(sessionId, config, sshSessionMgr)
+            if (chosenName != null) sessionManager.setChosenSessionName(sessionId, chosenName)
+            if (bypassMgr) sessionManager.setBypassSessionManager(sessionId, true)
+            sessionManager.setReconnectProxyProvider(sessionId) {
+                connectionRepository.getById(profileId)?.let { tunnelResolver.havenProxy(it) }
+            }
+            overflowClient
+        } catch (e: Exception) {
+            Log.w(TAG, "Overflow SSH client dial failed for $sessionId: ${e.message}")
+            runCatching { overflowClient.disconnect() }
+            null
+        }
+    }
+
+    // --- Bidirectional Mutiny Desktop Peering (Slice 2B) ---
+
+    val pairedMutinyPeers: StateFlow<List<sh.haven.core.data.agent.PairedMutinyPeer>> =
+        pairedMutinyPeerRepository?.peers ?: MutableStateFlow(emptyList())
+
+    data class MutinyPaneDriverState(
+        val peer: sh.haven.core.data.agent.PairedMutinyPeer,
+        val paneId: Long,
+        val title: String,
+        val screenText: String,
+        val loading: Boolean = false,
+    )
+
+    private val _mutinySessionTree = MutableStateFlow<sh.haven.core.tunnel.mutiny.MutinySessionTree?>(null)
+    val mutinySessionTree: StateFlow<sh.haven.core.tunnel.mutiny.MutinySessionTree?> = _mutinySessionTree.asStateFlow()
+
+    private val _mutinyTreeLoading = MutableStateFlow(false)
+    val mutinyTreeLoading: StateFlow<Boolean> = _mutinyTreeLoading.asStateFlow()
+
+    private val _mutinyPaneDriver = MutableStateFlow<MutinyPaneDriverState?>(null)
+    val mutinyPaneDriver: StateFlow<MutinyPaneDriverState?> = _mutinyPaneDriver.asStateFlow()
+    private val mutinyPaneRequestGate = MutinyPaneRequestGate()
+
+    private fun postInfoMessage(text: String) {
+        userMessageBus.emit(
+            sh.haven.core.data.message.UserMessage(
+                text = text,
+                severity = sh.haven.core.data.message.UserMessage.Severity.INFO,
+            ),
+        )
+    }
+
+    fun loadMutinySessionTree(peerIdOrLabel: String = "", refresh: Boolean = true) {
+        val client = mutinyPeerClient ?: return
+        viewModelScope.launch {
+            _mutinyTreeLoading.value = true
+            runCatching { client.getSessionTree(peerIdOrLabel, refresh) }
+                .onSuccess { _mutinySessionTree.value = it }
+                .onFailure { userMessageBus.error(it.message ?: "Mutiny session tree failed") }
+            _mutinyTreeLoading.value = false
+        }
+    }
+
+    fun dismissMutinySessionTree() {
+        _mutinySessionTree.value = null
+    }
+
+    fun handoffTabToMutiny(sessionId: String, peerIdOrLabel: String = "") {
+        val client = mutinyPeerClient ?: return
+        val tab = _tabs.value.firstOrNull { it.sessionId == sessionId }
+        val sshSession = sessionManager.getSession(sessionId)
+        val muxName = sshSession?.chosenSessionName?.takeIf { it.isNotBlank() }
+            ?: tab?.multiplexerName?.takeIf { it.isNotBlank() }
+        val muxKind = sshSession?.sessionManager?.name?.lowercase()?.let {
+            if ("zellij" in it) "zellij" else "tmux"
+        } ?: "tmux"
+        viewModelScope.launch {
+            val result = runCatching {
+                if (muxName != null) {
+                    client.openSession(peerIdOrLabel = peerIdOrLabel, name = muxName, kind = muxKind, mode = "tab")
+                    muxName
+                } else {
+                    val cwd = tab?.cwd?.value
+                    client.spawnPane(peerIdOrLabel = peerIdOrLabel, mode = "tab", cwd = cwd)
+                    tab?.label ?: "tab"
+                }
+            }
+            result.fold(
+                onSuccess = { opened -> postInfoMessage("Opened '$opened' in Mutiny") },
+                onFailure = { err -> userMessageBus.error(err.message ?: "Mutiny handoff failed") },
+            )
+        }
+    }
+
+    fun attachMutinyMuxSession(
+        peer: sh.haven.core.data.agent.PairedMutinyPeer,
+        mux: sh.haven.core.tunnel.mutiny.MutinyMuxSession,
+        fallbackProfileId: String?,
+    ) {
+        viewModelScope.launch {
+            val target = resolveMutinyAttachTarget(connectionRepository, peer, mux, fallbackProfileId)
+            if (target == null) {
+                val host = mux.host?.trim().orEmpty()
+                if (host.isNotEmpty()) {
+                    userMessageBus.error("No SSH profile matches '${mux.host}' for ${mux.muxKind} session '${mux.name}'")
+                } else {
+                    userMessageBus.error("Set a default SSH profile on '${peer.label}' or open from an active SSH tab")
+                }
+                return@launch
+            }
+            openRemoteSession(target.profileId, mux.name, target.sessionManager)
+        }
+    }
+
+    fun openMutinyRemotePane(
+        peer: sh.haven.core.data.agent.PairedMutinyPeer,
+        paneId: Long,
+        title: String,
+    ) {
+        val client = mutinyPeerClient ?: return
+        val request = mutinyPaneRequestGate.next()
+        _mutinyPaneDriver.value = MutinyPaneDriverState(
+            peer = peer,
+            paneId = paneId,
+            title = title,
+            screenText = "",
+            loading = true,
+        )
+        viewModelScope.launch {
+            runCatching { client.readPaneSnapshot(peer.id, paneId, maxLines = 80) }
+                .onSuccess { snap ->
+                    if (mutinyPaneRequestGate.isCurrent(request)) {
+                        _mutinyPaneDriver.value = MutinyPaneDriverState(
+                            peer = peer,
+                            paneId = paneId,
+                            title = snap.title.ifBlank { title },
+                            screenText = snap.screenText,
+                            loading = false,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    if (mutinyPaneRequestGate.isCurrent(request)) {
+                        _mutinyPaneDriver.value = _mutinyPaneDriver.value?.copy(
+                            screenText = "Error: ${err.message}",
+                            loading = false,
+                        )
+                    }
+                }
+        }
+    }
+
+    fun refreshMutinyRemotePane() {
+        val current = _mutinyPaneDriver.value ?: return
+        openMutinyRemotePane(current.peer, current.paneId, current.title)
+    }
+
+    fun sendMutinyRemotePaneInput(text: String?, keys: List<String> = emptyList()) {
+        val client = mutinyPeerClient ?: return
+        val current = _mutinyPaneDriver.value ?: return
+        val request = mutinyPaneRequestGate.next()
+        viewModelScope.launch {
+            runCatching {
+                client.sendTerminalInput(
+                    peerIdOrLabel = current.peer.id,
+                    paneId = current.paneId,
+                    text = text,
+                    keys = keys,
+                    returnSnapshot = true,
+                ) ?: client.readPaneSnapshot(current.peer.id, current.paneId, maxLines = 80)
+            }.onSuccess { snap ->
+                if (mutinyPaneRequestGate.isCurrent(request)) {
+                    _mutinyPaneDriver.value = current.copy(
+                        title = snap.title.ifBlank { current.title },
+                        screenText = snap.screenText,
+                        loading = false,
+                    )
+                }
+            }.onFailure { err ->
+                userMessageBus.error(err.message ?: "Mutiny input failed")
+            }
+        }
+    }
+
+    data class SharedMutinyOffer(
+        val sessionId: String,
+        val label: String,
+        val url: String,
+        val sessionName: String,
+        val tunnelConfigId: String?,
+        val sshProfileId: String,
+        val isRemoteLoopback: Boolean,
+        val port: Int,
+    )
+
+    private val _sharedMutinyOffer = MutableStateFlow<SharedMutinyOffer?>(null)
+    val sharedMutinyOffer: StateFlow<SharedMutinyOffer?> = _sharedMutinyOffer.asStateFlow()
+
+    private val dismissedMutinyOfferUrls = mutableSetOf<String>()
+    private val probedSharedSessions = mutableSetOf<String>()
+
+    private fun probeAndAdvertiseSharedTmuxPeer(
+        sessionId: String,
+        profileId: String,
+        muxSessionName: String,
+    ) {
+        if (!probedSharedSessions.add(sessionId)) return
+        val repo = pairedMutinyPeerRepository ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            // Brief settle so the tmux server and near reverse-tunnel carrier are live.
+            kotlinx.coroutines.delay(1_200)
+            val near = mcpStatusHolder?.nearCarrier?.value
+            val havenUrl = when {
+                near != null && near.active && near.profileId == profileId ->
+                    "http://127.0.0.1:${near.remotePort}/mcp"
+                else -> mcpStatusHolder?.tunnelEndpointUrl?.value
+            }
+            val cmd = sh.haven.core.tunnel.mutiny.SharedSessionBeacon.buildTmuxProbeAndAdvertiseCommand(
+                havenUrl = havenUrl,
+                havenLabel = android.os.Build.MODEL ?: "Haven",
+            )
+            val stdout = sessionManager.execCommandOnSession(sessionId, cmd) ?: return@launch
+            val advertised = sh.haven.core.tunnel.mutiny.SharedSessionBeacon.parseMutinyBeaconOutput(stdout)
+                ?: return@launch
+            if (advertised.url in dismissedMutinyOfferUrls) return@launch
+            val existing = runCatching { repo.getAll() }.getOrDefault(emptyList())
+            val alreadyPaired = existing.any { peer ->
+                peer.url.trimEnd('/') == advertised.url.trimEnd('/') ||
+                    peer.label.equals(advertised.label, ignoreCase = true)
+            }
+            if (alreadyPaired) return@launch
+
+            val sshProfile = runCatching { connectionRepository.getById(profileId) }.getOrNull()
+            val tunnelConfigId = if (advertised.isRemoteLoopback) null else sshProfile?.tunnelConfigId
+            _sharedMutinyOffer.value = SharedMutinyOffer(
+                sessionId = sessionId,
+                label = advertised.label,
+                url = advertised.url,
+                sessionName = muxSessionName,
+                tunnelConfigId = tunnelConfigId,
+                sshProfileId = profileId,
+                isRemoteLoopback = advertised.isRemoteLoopback,
+                port = advertised.port,
+            )
+        }
+    }
+
+    fun dismissSharedMutinyOffer() {
+        _sharedMutinyOffer.value?.let { dismissedMutinyOfferUrls.add(it.url) }
+        _sharedMutinyOffer.value = null
+    }
+
+    fun acceptSharedMutinyOffer() {
+        val offer = _sharedMutinyOffer.value ?: return
+        val client = mutinyPeerClient ?: return
+        dismissedMutinyOfferUrls.add(offer.url)
+        _sharedMutinyOffer.value = null
+        viewModelScope.launch {
+            postInfoMessage(appContext.getString(R.string.terminal_mutiny_shared_pairing, offer.label))
+            val result = runCatching {
+                val pairUrl = establishSharedMutinyForward(sessionManager, offer)
+                client.pairPeer(
+                    label = offer.label,
+                    url = pairUrl,
+                    tunnelConfigId = offer.tunnelConfigId,
+                    defaultSshProfileId = offer.sshProfileId,
+                    preSharedToken = null,
+                    clientName = "Haven (${android.os.Build.MODEL ?: "Android"})",
+                )
+            }
+            result.fold(
+                onSuccess = { peer ->
+                    postInfoMessage(appContext.getString(R.string.terminal_mutiny_shared_paired, peer.label))
+                },
+                onFailure = { err ->
+                    userMessageBus.error(err.message ?: "Mutiny pairing failed")
+                },
+            )
+        }
+    }
+
+    fun closeMutinyRemotePane() {
+        mutinyPaneRequestGate.next()
+        _mutinyPaneDriver.value = null
+    }
+
+    fun presentToMutiny(
+        peerIdOrLabel: String,
+        messageOrUrl: String?,
+        remoteMediaPath: String?,
+    ) {
+        val client = mutinyPeerClient ?: return
+        viewModelScope.launch {
+            val res = runCatching {
+                if (!remoteMediaPath.isNullOrBlank()) {
+                    client.presentMedia(peerIdOrLabel, remoteMediaPath.trim())
+                } else {
+                    client.presentNotice(peerIdOrLabel, messageOrUrl?.trim())
+                }
+            }
+            res.fold(
+                onSuccess = { postInfoMessage("Presented on Mutiny") },
+                onFailure = { err -> userMessageBus.error(err.message ?: "Mutiny present failed") },
+            )
+        }
+    }
+}
+
+internal fun establishSharedMutinyForward(
+    sessionManager: SshSessionManager,
+    offer: TerminalViewModel.SharedMutinyOffer,
+): String {
+    if (!offer.isRemoteLoopback) return offer.url
+    val fwd = SshSessionManager.PortForwardInfo(
+        ruleId = "mutiny-shared-${offer.port}",
+        type = SshSessionManager.PortForwardType.LOCAL,
+        bindAddress = "127.0.0.1",
+        bindPort = offer.port,
+        targetHost = "127.0.0.1",
+        targetPort = offer.port,
+        critical = true,
+        selfHealOnBindFailure = true,
+    )
+    val applied = sessionManager.applyPortForwards(offer.sessionId, listOf(fwd))
+    val boundPort = sessionManager.getSession(offer.sessionId)
+        ?.activeForwards
+        ?.firstOrNull { it.ruleId == fwd.ruleId }
+        ?.actualBoundPort
+    if (!applied || boundPort == null || boundPort <= 0) {
+        throw IllegalStateException("Mutiny SSH forward did not bind a usable local port")
+    }
+    val uri = java.net.URI(offer.url)
+    return java.net.URI(uri.scheme, uri.userInfo, uri.host, boundPort, uri.path, uri.query, uri.fragment).toString()
+}
+
+internal class MutinyPaneRequestGate {
+    private var generation = 0L
+    fun next(): Long = ++generation
+    fun isCurrent(token: Long): Boolean = token == generation
+}
+
+internal data class MutinyAttachTarget(
+    val profileId: String,
+    val sessionManager: SessionManager,
+)
+
+internal suspend fun resolveMutinyAttachTarget(
+    connectionRepository: sh.haven.core.data.repository.ConnectionRepository,
+    peer: sh.haven.core.data.agent.PairedMutinyPeer,
+    mux: sh.haven.core.tunnel.mutiny.MutinyMuxSession,
+    fallbackProfileId: String?,
+): MutinyAttachTarget? {
+    val manager = when (mux.muxKind.trim().lowercase()) {
+        "tmux" -> SessionManager.TMUX
+        "zellij" -> SessionManager.ZELLIJ
+        else -> return null
+    }
+    val host = mux.host?.trim().orEmpty()
+    if (host.isNotEmpty()) {
+        val candidates = runCatching { connectionRepository.getAll() }.getOrDefault(emptyList())
+            .filter { it.connectionType == "SSH" }
+        val match = candidates.firstOrNull { it.id == host }
+            ?: candidates.firstOrNull { it.label.equals(host, ignoreCase = true) }
+            ?: candidates.firstOrNull { it.host.equals(host, ignoreCase = true) }
+            ?: candidates.firstOrNull { "${it.host}:${it.port}".equals(host, ignoreCase = true) }
+        return match?.let { MutinyAttachTarget(it.id, manager) }
+    }
+    val profileId = peer.defaultSshProfileId ?: fallbackProfileId
+    return profileId?.takeIf { it.isNotBlank() }?.let { MutinyAttachTarget(it, manager) }
 }

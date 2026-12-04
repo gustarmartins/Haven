@@ -50,6 +50,13 @@
 
     <!-- Terminal section -->
     <string name="settings_session_persistence_title">सत्र स्थायित्व</string>
+    <string name="settings_default_address_family_title">डिफ़ॉल्ट एड्रेस फ़ैमिली</string>
+    <string name="settings_default_address_family_subtitle">नए SSH कनेक्शन के लिए</string>
+    <string name="settings_address_family_auto">ऑटो</string>
+    <string name="settings_address_family_ipv4_only">केवल IPv4</string>
+    <string name="settings_address_family_ipv6_only">केवल IPv6</string>
+    <string name="settings_address_family_ipv6_preferred">IPv6 वरीयता</string>
+    <string name="settings_address_family_ipv4_preferred">IPv4 वरीयता</string>
     <string name="settings_session_persistence_none">कोई नहीं</string>
     <string name="settings_font_size_title">टर्मिनल फ़ॉन्ट आकार</string>
     <string name="settings_font_size_subtitle">%1$dsp</string>
@@ -274,6 +281,8 @@
     <string name="settings_toolbar_key_scale">key स्केल: %1$d%%</string>
     <string name="settings_toolbar_uniform_grid">एकसमान कुंजी ग्रिड</string>
     <string name="settings_toolbar_uniform_grid_desc">हर कुंजी Termux की तरह बराबर चौड़ाई की सेल लेती है; लंबे लेबल लिपट जाते हैं। साइड स्क्रॉल नहीं।</string>
+    <string name="settings_toolbar_haptic_feedback">हैप्टिक फीडबैक</string>
+    <string name="settings_toolbar_haptic_feedback_desc">टूलबार कुंजियों पर टैप करते समय हल्का कंपन। सिस्टम की हैप्टिक सेटिंग का पालन करता है।</string>
     <string name="settings_terminal_font_title">Terminal font</string>
     <string name="settings_terminal_font_default_label">Hack Nerd Font Mono (डिफ़ॉल्ट)</string>
     <string name="settings_terminal_font_custom_fmt">Custom: %1$s</string>
@@ -296,7 +305,7 @@
     <string name="settings_keyboard_mode_subtitle_custom">Custom — user-चयनित EditorInfo flags</string>
     <string name="settings_keyboard_mode_subtitle_secure">Secure — default, autocorrect दबाता है</string>
     <string name="settings_keyboard_mode_secure_label">Secure (default)</string>
-    <string name="settings_keyboard_mode_secure_desc">Privacy flags के साथ वास्तविक software keyboard: Gboard mic, autocorrect, swipe typing और writing-assist दबे रहते हैं। पासवर्ड टाइप करने के लिए सबसे उपयुक्त; Bluetooth keyboards के साथ भी काम करता है।</string>
+    <string name="settings_keyboard_mode_secure_desc">Privacy flags के साथ वास्तविक software keyboard: Gboard mic, autocorrect, swipe typing और writing-assist दबे रहते हैं। पासवर्ड टाइप करने के लिए सबसे उपयुक्त; Bluetooth keyboards के साथ भी काम करता है। इस मोड में चीनी/जापानी/कोरियाई composition अक्षम है। CJK इनपुट के लिए टूलबार का 中 (compose) टॉगल या Standard मोड उपयोग करें।</string>
     <string name="settings_keyboard_mode_standard_label">Standard</string>
     <string name="settings_keyboard_mode_standard_desc">Gboard की सभी सुविधाएँ — voice input, swipe typing, autocorrect, word predictions। अगर Secure mode में software keyboard काम न करे, या autocorrect चाहिए, तो यह चुनें।</string>
     <string name="settings_keyboard_mode_raw_label">Raw — केवल Bluetooth/USB</string>
@@ -308,6 +317,8 @@
     <string name="settings_ctrl_shift_v_subtitle">Hardware keyboard Ctrl+Shift+V से Android clipboard paste होता है। बंद रहने पर keys रिमोट shell को भेजी जाती हैं।</string>
     <string name="settings_auto_show_keyboard_title">टर्मिनल खुलने पर कीबोर्ड दिखाएँ</string>
     <string name="settings_auto_show_keyboard_subtitle">टर्मिनल सत्र खोलने या बदलने पर सॉफ्ट कीबोर्ड अपने आप उभरता है। केवल-पढ़ने वाले सत्रों के लिए इसे बंद रखें; टूलबार का कीबोर्ड बटन और डबल-टैप इसे कभी भी दिखा देते हैं</string>
+    <string name="settings_default_compose_mode_title">डिफ़ॉल्ट CJK compose मोड</string>
+    <string name="settings_default_compose_mode_subtitle">चीनी/जापानी/कोरियाई इनपुट के लिए हर सत्र में 中 टॉगल किए बिना नए टर्मिनल सत्र compose (中) मोड में शुरू करें। टूलबार की 中 कुंजी अभी भी प्रति सत्र इसे बंद करती है</string>
 
     <!-- Navigation Tabs dialog -->
 
@@ -343,9 +354,9 @@
     <string name="settings_reverse_tunnel_subtitle_set">\"%1$s\" से tunnel — WiFi बदलने और app restarts पर बना रहता है</string>
     <string name="settings_reverse_tunnel_subtitle_unset">सेट नहीं — endpoint केवल on-device उपलब्ध है</string>
     <string name="settings_reverse_tunnel_none">कोई नहीं (केवल on-device)</string>
-    <string name="settings_mcp_wireguard_title">WireGuard tunnel पर expose करें</string>
-    <string name="settings_mcp_wireguard_subtitle_on">चालू — सक्रिय WireGuard tunnel पर भी &lt;wg-ip&gt;:8730 पर पहुँचा जा सकता है</string>
-    <string name="settings_mcp_wireguard_subtitle_off">बंद — सक्रिय WireGuard tunnel पर endpoint पहुँचाने के लिए चालू करें</string>
+    <string name="settings_mcp_wireguard_title">Haven टनल पर उपलब्ध कराएं</string>
+    <string name="settings_mcp_wireguard_subtitle_on">सक्रिय — चयनित WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN या AnyConnect टनल पर उपलब्ध</string>
+    <string name="settings_mcp_wireguard_subtitle_off">निष्क्रिय — Haven टनल पर MCP चलाने के लिए चालू करें</string>
     <string name="settings_mcp_lan_title">Wi-Fi/LAN पर expose करें</string>
     <string name="settings_mcp_lan_subtitle_on">चालू — local network पर भी &lt;device-lan-ip&gt;:8730 पर पहुँचा जा सकता है</string>
     <string name="settings_mcp_lan_subtitle_off">बंद — एक ही Wi-Fi/LAN पर device से सीधे पहुँचने के लिए चालू करें</string>
@@ -505,6 +516,11 @@
     </plurals>
     <string name="settings_hide_nav_bar_in_terminal_title">टर्मिनल में ऐप टैब बार छिपाएँ</string>
     <string name="settings_hide_nav_bar_in_terminal_subtitle">टर्मिनल स्क्रीन पर Haven की निचली टैब बार छिपाता है। Android की स्थिति और नेविगेशन बार दिखाई देती रहती हैं।</string>
+    <string name="settings_shortcut_toolbar_title">शॉर्टकट टूलबार</string>
+    <string name="settings_shortcut_toolbar_subtitle">टर्मिनल के नीचे अतिरिक्त कुंजी पंक्तियाँ। भौतिक कीबोर्ड जुड़ा होने पर ऑटो इन्हें छिपा देता है।</string>
+    <string name="settings_shortcut_toolbar_show">हमेशा दिखाएँ</string>
+    <string name="settings_shortcut_toolbar_auto">ऑटो</string>
+    <string name="settings_shortcut_toolbar_hide">हमेशा छिपाएँ</string>
     <string name="settings_credential_keystore_broken_title">क्रेडेंशियल स्टोरेज उपलब्ध नहीं</string>
     <string name="settings_credential_keystore_broken_subtitle">इस डिवाइस के कीस्टोर ने Haven की क्रेडेंशियल कुंजी खो दी। सहेजे गए पासवर्ड पढ़े नहीं जा सकते और नए सहेजे नहीं जा सकते। मरम्मत के लिए टैप करें।</string>
     <string name="settings_credential_reset_title">क्रेडेंशियल स्टोरेज ठीक करें?</string>
@@ -564,6 +580,8 @@ Haven में पहले से संग्रहीत प्रत्य�
     <string name="settings_sudo_prompt_detection_subtitle">[sudo] और doas प्रॉम्प्ट पर बायोमेट्रिक ऑटोफ़िल प्रदान करें। पासवर्ड इस डिवाइस पर Android Keystore में एन्क्रिप्टेड रहते हैं, हर उपयोग पर बायोमेट्रिक अनलॉक आवश्यक होता है, और कभी भी AI/MCP टूल्स को उजागर नहीं किए जाते।</string>
     <string name="settings_root_files_title">Root (/) फ़ाइल ब्राउज़र</string>
     <string name="settings_root_files_subtitle">फ़ाइलों में एक Root (/) टैब दिखाएँ जो केवल खोले जाने पर ही su का अनुरोध करता है। डिफ़ॉल्ट रूप से बंद और MCP टूल्स से अलग।</string>
+    <string name="settings_root_shell_init_mnt_ns_title">रूट शेल: init माउंट नेमस्पेस उपयोग करें</string>
+    <string name="settings_root_shell_init_mnt_ns_subtitle">रूट Android Shell सत्रों के लिए nsenter -t 1 -m द्वारा Android init (PID 1) के माउंट नेमस्पेस में प्रवेश करें। डिफ़ॉल्ट रूप से बंद; अनुपलब्ध या अस्वीकृत होने पर सामान्य रूप से चलता है।</string>
 
     <!-- Offline user guide (#833) -->
     <string name="settings_user_guide_title">उपयोगकर्ता मार्गदर्शिका</string>
@@ -599,4 +617,48 @@ Haven में पहले से संग्रहीत प्रत्य�
     <string name="settings_mcp_https_p12_imported_toast">कस्टम HTTPS प्रमाणपत्र आयात किया गया</string>
     <string name="settings_mcp_https_p12_import_failed_toast">PKCS#12 बंडल आयात नहीं हो सका: %1$s</string>
     <string name="settings_mcp_https_p12_cleared_toast">स्वतः जनित रूट CA पर वापस लौटा गया</string>
+    <string name="settings_update_view_changelog_subtitle">रिलीज़ नोट्स पढ़ने या रिलीज़ पेज खोलने के लिए टैप करें</string>
+    <string name="settings_update_changelog_dialog_title">%1$s में नया क्या है</string>
+    <string name="settings_update_changelog_empty">इस बिल्ड के साथ कोई रिलीज़ नोट शामिल नहीं था।</string>
+    <string name="settings_update_open_github_release">रिलीज़ पेज खोलें</string>
+    <string name="settings_update_fdroid_subtitle">F-Droid से इंस्टॉल किया गया — F-Droid पर Haven खोलने के लिए टैप करें</string>
+    <string name="settings_about_rolling_release">सुधार तैयार होते ही Haven रोलिंग रिलीज़ जारी करता है; अपडेट करने से पहले रिलीज़ नोट्स देख लें।</string>
+    <string name="settings_update_download_install">डाउनलोड और इंस्टॉल करें</string>
+    <string name="settings_update_downloading_pct">डाउनलोड और सत्यापन हो रहा है… %1$d%%</string>
+    <string name="settings_update_downloading">डाउनलोड और सत्यापन हो रहा है…</string>
+    <string name="settings_update_installed_shizuku">Shizuku द्वारा अपडेट इंस्टॉल किया गया। पूरा करने के लिए Haven को पुनः आरंभ करें।</string>
+    <string name="settings_update_installer_opened">सत्यापित APK सिस्टम इंस्टॉलर को सौंप दिया गया।</string>
+    <string name="settings_update_install_failed">अपडेट विफल: %1$s</string>
+    <string name="settings_mcp_tunnel_url_title">टनल MCP URL कॉपी करें</string>
+    <string name="settings_mcp_tunnel_carrier_title">कैरियर टनल</string>
+    <string name="settings_mcp_tunnel_carrier_auto">स्वचालित (पहली सक्रिय टनल)</string>
+    <string name="settings_mcp_tunnel_tls_title">टनल TLS मोड</string>
+    <string name="settings_mcp_tunnel_tls_auto">स्वचालित (E2E ओवरले पर HTTP, OpenVPN/AnyConnect पर HTTPS)</string>
+    <string name="settings_mcp_tunnel_tls_always">हमेशा HTTPS (TLS) आवश्यक रखें</string>
+    <string name="settings_mcp_tunnel_allowlist_title">अनुमत टनल पियर IP / CIDR</string>
+    <string name="settings_mcp_tunnel_allowlist_any">संबद्ध टनल पर कोई भी पियर</string>
+    <string name="settings_mcp_tunnel_allowlist_hint">अल्पविराम से अलग किए गए IPv4/IPv6 पते या CIDR प्रीफ़िक्स (खाली छोड़ने पर सभी पियर अनुमत)।</string>
+    <string name="settings_mcp_allow_pairings_title">नई MCP पेयरिंग की अनुमति दें</string>
+    <string name="settings_mcp_allow_pairings_on">अनलॉक — नए क्लाइंट डिवाइस पर अनुमति मांगते हैं</string>
+    <string name="settings_mcp_allow_pairings_off">लॉक — नए पेयरिंग अनुरोध अस्वीकार किए जाते हैं; पहले से पेयर टोकन काम करते रहेंगे</string>
+    <string name="settings_mutiny_pair_title">Mutiny डेस्कटॉप पेयर करें</string>
+    <string name="settings_mutiny_pair_subtitle">सेशन साझा करने के लिए Haven टनल या SSH फ़ॉरवर्ड से Mutiny डेस्कटॉप जोड़ें</string>
+    <string name="settings_mutiny_pairing_wait">Mutiny डेस्कटॉप पर अनुमति की प्रतीक्षा…</string>
+    <string name="settings_mutiny_revoke">Mutiny पियर हटाएं</string>
+    <string name="settings_mutiny_field_label">पियर नाम</string>
+    <string name="settings_mutiny_field_url">Mutiny HTTP MCP URL</string>
+    <string name="settings_mutiny_direct_loopback">सीधा लूपबैक / ओवरले IP (बिना टनल)</string>
+    <string name="settings_mutiny_field_token">पूर्व-साझा टोकन (वैकल्पिक — टैप-टू-पेयर के लिए खाली छोड़ें)</string>
+    <string name="settings_mutiny_pair_action">पेयर करें</string>
+    <string name="settings_mutiny_paired_toast">Mutiny (%1$s) के साथ पेयर किया गया</string>
+    <string name="settings_ssh_refuse_rsa_title">डिफ़ॉल्ट रूप से RSA SSH एल्गोरिद्म अस्वीकार करें</string>
+    <string name="settings_ssh_refuse_rsa_subtitle">जब तक किसी कनेक्शन में अलग से न बदला जाए, SSH प्रोफ़ाइल पर RSA रोकें</string>
+    <string name="settings_ssh_require_pq_kex_title">डिफ़ॉल्ट रूप से पोस्ट-क्वांटम SSH KEX आवश्यक करें</string>
+    <string name="settings_ssh_require_pq_kex_subtitle">जब तक कनेक्शन में न बदला जाए, SSH प्रोफ़ाइल पर mlkem768x25519 या sntrup761x25519 अनिवार्य करें</string>
+    <string name="settings_desktop_scroll_speed_title">डेस्कटॉप पर दो उंगलियों से स्क्रॉल की गति</string>
+    <string name="settings_desktop_scroll_speed_subtitle">%1$.2f× — दो उंगलियों से स्क्रॉल रिमोट पेज को कितना खिसकाता है</string>
+    <string name="settings_desktop_scroll_speed_value">%1$.2f×</string>
+    <string name="settings_desktop_scroll_speed_hint">अधिक मान हर स्वाइप में अधिक दूर स्क्रॉल करता है। तब लागू होता है जब डेस्कटॉप टूलबार का दो-उंगली मोड स्क्रॉल पर हो।</string>
+    <string name="settings_desktop_scroll_inertia_title">डेस्कटॉप स्क्रॉल मोमेंटम</string>
+    <string name="settings_desktop_scroll_inertia_subtitle">दो उंगलियों से तेज़ स्वाइप करने पर रिमोट स्क्रॉल चलता रहता है और धीरे-धीरे रुकता है, लैपटॉप ट्रैकपैड की तरह</string>
 </resources>

@@ -93,6 +93,20 @@ data class ConnectionProfile @Ignore constructor(
      */
     val rdpUseNla: Boolean = true,
     /**
+     * #920: use Kerberos authentication inside CredSSP / NLA (SPNEGO).
+     * Requires `rdpUseNla = true` and a hostname/FQDN target so the
+     * `TERMSRV/<hostname>` SPN can be built. Off by default.
+     */
+    @ColumnInfo(defaultValue = "0")
+    val rdpUseKerberos: Boolean = false,
+    /**
+     * #920: optional manual KDC server (`host`, `host:port`, or `tcp://host:88`).
+     * When null/blank and `rdpUseKerberos` is true, Haven discovers the KDC via
+     * `_kerberos._tcp.<realm>` DNS SRV records on the active network.
+     */
+    @ColumnInfo(defaultValue = "NULL")
+    val rdpKdcUrl: String? = null,
+    /**
      * RDP colour depth in bits per pixel. Default 32 — required by
      * Windows when the EGFX `SUPPORT_DYN_VC_GFX_PROTOCOL` early-cap
      * flag is set (v5.24.69+). 16 worked against every server type
@@ -113,6 +127,40 @@ data class ConnectionProfile @Ignore constructor(
      * those tend to be xrdp / Linux-RDP setups.
      */
     val rdpColorDepth: Int = 32,
+    /**
+     * #890: negotiate MS-RDPECLIP (`cliprdr`) two-way clipboard sync for this
+     * RDP connection. Off by default so untrusted servers cannot read or write
+     * the device clipboard without explicit per-connection opt-in
+     * (security-review #15).
+     */
+    val rdpClipboard: Boolean = false,
+    /**
+     * #890: RDP sound playback routing: `"PLAY_ON_DEVICE"` (default, streams
+     * via `RDPSND` / `AUDIO_PLAYBACK_DVC`), `"PLAY_ON_SERVER"`
+     * (`INFO_REMOTECONSOLEAUDIO`), or `"DISABLED"` (`INFO_NOAUDIOPLAYBACK`).
+     */
+    val rdpAudioMode: String = "PLAY_ON_DEVICE",
+    /**
+     * #890: optional persisted SAF tree URI (`OpenDocumentTree`) exposed to the
+     * remote PC as a redirected folder over `MS-RDPEFS` (`rdpdr`). Null keeps
+     * drive redirection off by default.
+     */
+    val rdpSharedFolderUri: String? = null,
+    /**
+     * #890: negotiate `Microsoft::Windows::RDS::Location` (`MS-RDPEL`) and
+     * forward GNSS/network location fixes to this RDP host. Off by default.
+     */
+    val rdpLocation: Boolean = false,
+    /**
+     * #890: negotiate `RDCamera_Device_Enumerator` (`MS-RDPECAM`) and expose
+     * device cameras to this RDP host. Off by default.
+     */
+    val rdpCamera: Boolean = false,
+    /**
+     * #890: negotiate `AUDIO_INPUT` (`MS-RDPEAI`) and redirect device microphone
+     * audio to this RDP host. Off by default.
+     */
+    val rdpMicrophone: Boolean = false,
     // SPICE-specific fields (#286). SPICE auth is a single ticket/password (no
     // username/domain); the framebuffer is always 32bpp so there's no color-depth knob.
     val spicePort: Int? = null,
@@ -243,6 +291,36 @@ data class ConnectionProfile @Ignore constructor(
      * back to [useAndroidShell] via [resolvedLocalShellMode].
      */
     val localShellMode: String? = null,
+    /**
+     * Opt-in `su` elevation for `ANDROID_SHELL` `LOCAL` profiles (#894).
+     * Off by default so regular Android shells never invoke `su`.
+     */
+    @ColumnInfo(defaultValue = "0")
+    val localShellRoot: Boolean = false,
+    /**
+     * Optional initial working directory for `ANDROID_SHELL` `LOCAL` profiles
+     * (#894), e.g. `"/"` or `"/sdcard"`. Null/blank keeps the app-private
+     * `filesDir` default.
+     */
+    val localWorkingDir: String? = null,
+    /**
+     * Opt-in colorized `mksh` prompt for `ANDROID_SHELL` `LOCAL` profiles (#897).
+     * Off by default so existing profiles retain Android's `/system/etc/mkshrc` prompt.
+     */
+    @ColumnInfo(defaultValue = "0")
+    val localColorPrompt: Boolean = false,
+    /**
+     * Optional custom `PS1` prompt override for `ANDROID_SHELL` `LOCAL` profiles (#897).
+     * Null/blank uses either the colorized prompt (when [localColorPrompt] is true) or
+     * `/system/etc/mkshrc`.
+     */
+    val localCustomPs1: String? = null,
+    /**
+     * Optional custom shell executable path or name for `ANDROID_SHELL` `LOCAL` profiles
+     * (#897), e.g. `"/data/adb/ksu/bin/zsh"` or `"/data/local/tmp/zsh"`. Null/blank keeps
+     * `"/system/bin/sh"`.
+     */
+    val localShellCommand: String? = null,
     /**
      * For LOCAL profiles: open the proot shell directly in this distro
      * (e.g. `debian-bookworm`, `alpine-3.21`) instead of the global active
@@ -449,7 +527,7 @@ data class ConnectionProfile @Ignore constructor(
     @get:Ignore
     var ephemeral: Boolean = false,
 ) {
-    /** Room persistence constructor matching the 116 database columns (leaves [ephemeral] false). */
+    /** Room persistence constructor matching the 118 database columns (leaves [ephemeral] false). */
     constructor(
         id: String,
         label: String,
@@ -489,7 +567,15 @@ data class ConnectionProfile @Ignore constructor(
         rdpSshForward: Boolean,
         rdpSshProfileId: String?,
         rdpUseNla: Boolean,
+        rdpUseKerberos: Boolean,
+        rdpKdcUrl: String?,
         rdpColorDepth: Int,
+        rdpClipboard: Boolean,
+        rdpAudioMode: String,
+        rdpSharedFolderUri: String?,
+        rdpLocation: Boolean,
+        rdpCamera: Boolean,
+        rdpMicrophone: Boolean,
         spicePort: Int?,
         spicePassword: String?,
         spiceSshForward: Boolean,
@@ -534,6 +620,11 @@ data class ConnectionProfile @Ignore constructor(
         aiRouteProfileId: String?,
         useAndroidShell: Boolean,
         localShellMode: String?,
+        localShellRoot: Boolean,
+        localWorkingDir: String?,
+        localColorPrompt: Boolean,
+        localCustomPs1: String?,
+        localShellCommand: String?,
         prootDistroId: String?,
         moshServerCommand: String?,
         forwardAgent: Boolean,
@@ -606,7 +697,15 @@ data class ConnectionProfile @Ignore constructor(
         rdpSshForward = rdpSshForward,
         rdpSshProfileId = rdpSshProfileId,
         rdpUseNla = rdpUseNla,
+        rdpUseKerberos = rdpUseKerberos,
+        rdpKdcUrl = rdpKdcUrl,
         rdpColorDepth = rdpColorDepth,
+        rdpClipboard = rdpClipboard,
+        rdpAudioMode = rdpAudioMode,
+        rdpSharedFolderUri = rdpSharedFolderUri,
+        rdpLocation = rdpLocation,
+        rdpCamera = rdpCamera,
+        rdpMicrophone = rdpMicrophone,
         spicePort = spicePort,
         spicePassword = spicePassword,
         spiceSshForward = spiceSshForward,
@@ -651,6 +750,11 @@ data class ConnectionProfile @Ignore constructor(
         aiRouteProfileId = aiRouteProfileId,
         useAndroidShell = useAndroidShell,
         localShellMode = localShellMode,
+        localShellRoot = localShellRoot,
+        localWorkingDir = localWorkingDir,
+        localColorPrompt = localColorPrompt,
+        localCustomPs1 = localCustomPs1,
+        localShellCommand = localShellCommand,
         prootDistroId = prootDistroId,
         moshServerCommand = moshServerCommand,
         forwardAgent = forwardAgent,
@@ -825,7 +929,9 @@ data class ConnectionProfile @Ignore constructor(
     val fileTransportEnum: FileTransport
         get() = runCatching { FileTransport.valueOf(fileTransport) }.getOrDefault(FileTransport.AUTO)
 
-    enum class AddressFamily { AUTO, IPV4_ONLY, IPV6_ONLY }
+    // Names mirror core/ssh ConnectionConfig.AddressFamily by construction (#137);
+    // the two convert via name lookup, so keep them in lockstep.
+    enum class AddressFamily { AUTO, IPV4_ONLY, IPV6_ONLY, IPV6_PREFERRED, IPV4_PREFERRED }
 
     val addressFamilyEnum: AddressFamily
         get() = runCatching { AddressFamily.valueOf(addressFamily) }.getOrDefault(AddressFamily.AUTO)
@@ -836,6 +942,19 @@ data class ConnectionProfile @Ignore constructor(
     val isEternalTerminal: Boolean get() = isSsh && useEternalTerminal
     val isVnc: Boolean get() = connectionType == "VNC"
     val isRdp: Boolean get() = connectionType == "RDP"
+    enum class RdpAudioMode {
+        PLAY_ON_DEVICE,
+        PLAY_ON_SERVER,
+        DISABLED;
+
+        companion object {
+            fun fromRaw(raw: String?): RdpAudioMode =
+                entries.firstOrNull { it.name == raw } ?: PLAY_ON_DEVICE
+        }
+    }
+
+    val resolvedRdpAudioMode: RdpAudioMode
+        get() = RdpAudioMode.fromRaw(rdpAudioMode)
     val isSpice: Boolean get() = connectionType == "SPICE"
     /** GLKVM (PiKVM-style KVM over the kvmd HTTPS API) — desktop viewer tab. */
     val isGlkvm: Boolean get() = connectionType == "GLKVM"

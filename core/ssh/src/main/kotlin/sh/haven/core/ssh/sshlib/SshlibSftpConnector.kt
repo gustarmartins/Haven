@@ -1,5 +1,10 @@
 package sh.haven.core.ssh.sshlib
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import org.connectbot.sshlib.AuthHandler
 import org.connectbot.sshlib.AuthPublicKey
@@ -108,6 +113,7 @@ internal object SshlibSftpConnector {
         connectTimeoutMs: Long = CONNECT_TIMEOUT_MS,
         ki: KeyboardInteractiveAnswerer? = null,
         proxy: HavenProxy? = null,
+        awaitingHostKeyPrompt: (() -> Boolean)? = null,
     ): SshlibClient {
         // A proxied dial must NOT resolve the target locally: the name is
         // resolved at the far end of the tunnel (and for .onion cannot be
@@ -146,10 +152,51 @@ internal object SshlibSftpConnector {
                 // it, so only one session ever works (connectbot/cbssh#238).
                 // Haven closes the connection explicitly when it is done.
                 this.autoDisconnectOnLastChannelClose = false
+                if (awaitingHostKeyPrompt != null) {
+                    // Allow Haven's 90s interactive TOFU dialog to complete
+                    // without sshlib's 30s default handshake timer firing first.
+                    this.handshakeTimeoutMs = maxOf(connectTimeoutMs, 120_000L)
+                }
+                if (sh.haven.core.ssh.SshCryptoPolicy.isRequirePqKex(config.sshOptions)) {
+                    this.kexAlgorithms = sh.haven.core.ssh.SshCryptoPolicy.PQ_KEX_ALGORITHMS
+                }
+                if (sh.haven.core.ssh.SshCryptoPolicy.isRefuseRsa(config.sshOptions)) {
+                    this.hostKeyAlgorithms = "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521"
+                    this.pubkeyAlgorithms = "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521"
+                }
             },
         )
         try {
-            when (val result = withTimeout(connectTimeoutMs) { client.connect() }) {
+            val connectOutcome = if (awaitingHostKeyPrompt == null) {
+                withTimeout(connectTimeoutMs) { client.connect() }
+            } else {
+                coroutineScope {
+                    val connectDeferred = async { client.connect() }
+                    val watchdog = launch {
+                        var remaining = connectTimeoutMs
+                        while (remaining > 0 && connectDeferred.isActive) {
+                            val step = minOf(remaining, 250L)
+                            delay(step)
+                            if (!awaitingHostKeyPrompt()) {
+                                remaining -= step
+                            }
+                        }
+                        if (connectDeferred.isActive) {
+                            connectDeferred.cancel(
+                                CancellationException(
+                                    "Timed out waiting ${connectTimeoutMs}ms for SSH handshake",
+                                ),
+                            )
+                        }
+                    }
+                    try {
+                        connectDeferred.await()
+                    } finally {
+                        watchdog.cancel()
+                    }
+                }
+            }
+            when (val result = connectOutcome) {
                 is ConnectResult.Success -> Unit
                 is ConnectResult.HostKeyRejected -> throw SshIoException(
                     "sshlib: host key for ${config.host} is not in Haven's trusted known hosts",
@@ -319,7 +366,7 @@ internal object SshlibSftpConnector {
     /** The password a KI round can be auto-answered with, when the profile has one. */
     private fun fallbackPassword(methods: List<ConnectionConfig.AuthMethod>): String? =
         methods.filterIsInstance<ConnectionConfig.AuthMethod.Password>()
-            .firstOrNull()
+            .firstOrNull { it.password.isNotEmpty() }
             ?.let { String(it.password) }
 
     private fun AuthResult.requireSuccess() {

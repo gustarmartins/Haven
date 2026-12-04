@@ -34,10 +34,10 @@
     <!-- Connections screen -->
     <string name="connections_title">接続</string>
     <string name="connections_add">接続を追加</string>
-    <string name="connections_quick_connect_placeholder">user@host または host:port</string>
+    <string name="connections_filter_or_connect_placeholder">フィルター、または user@host</string>
     <string name="connections_quick_connect_button">接続</string>
     <string name="connections_quick_connect_error">形式: user@host または user@host:port</string>
-    <string name="connections_filter_placeholder">接続をフィルター\u2026</string>
+    <string name="connections_connect_directly">%1$s に接続</string>
     <string name="connections_filter_clear">フィルターをクリア</string>
     <string name="connections_reorder">並び替え</string>
 
@@ -223,6 +223,7 @@
     <string name="connections_action_tunnels">トンネル</string>
     <string name="connections_action_reauthenticate">再認証</string>
     <string name="connections_action_cancel_oauth">OAuth をキャンセル</string>
+    <string name="connections_storage_connect_timeout">ストレージ接続がタイムアウトしました — 設定 → 接続ログを確認してください</string>
 
     <string name="connections_hostkey_verify_hint">信頼する前に、このフィンガープリントがサーバーの鍵と一致することを確認してください。</string>
     <string name="connections_hostkey_changed_title">ホスト鍵が変更されました</string>
@@ -335,6 +336,8 @@
     <string name="connection_address_family_auto">自動</string>
     <string name="connection_address_family_ipv4_only">IPv4のみ</string>
     <string name="connection_address_family_ipv6_only">IPv6のみ</string>
+    <string name="connection_address_family_ipv6_preferred">IPv6 優先</string>
+    <string name="connection_address_family_ipv4_preferred">IPv4 優先</string>
     <string name="connection_address_family_ipv4_hint">AAAAレコードをスキップしてIPv4で接続します。DNSがIPv6を返すがネットワークがそれをルーティングできない場合に便利です。</string>
     <string name="connection_address_family_ipv6_hint">AレコードをスキップしてIPv6で接続します。IPv4 NATが壊れているIPv6専用ネットワークで便利です。</string>
     <string name="connections_field_bind_address">ローカルバインドアドレス</string>
@@ -387,6 +390,10 @@
     <string name="connections_helper_vnc_auth">従来のVncAuth（8文字のパスワード）にはユーザー名を空欄のままにします。VeNCrypt（wayvnc、TigerVNC）にはユーザー名を入力します — より長いパスワードとTLS暗号化に対応します。macOSの画面共有では、macOSのアカウント名とパスワードを入力すると自分のデスクトップを共有できます。</string>
     <string name="connections_helper_rdp_host_via_ssh">SSHサーバーからRDPサーバーに到達できる場所 — 同じマシンの場合は通常127.0.0.1。</string>
     <string name="connections_helper_rdp_nla">既定でオン。サーバーがHavenのNLAを拒否する場合はオフにします（一部のWindows Server 2025構成 — SSLのみで接続するにはサーバーで\"Require NLA\"を無効にする必要があります）。</string>
+    <string name="connections_toggle_rdp_kerberos">Kerberos 認証を使用</string>
+    <string name="connections_helper_rdp_kerberos">NLA (SPNEGO) 内で Kerberos 認証を行います。IP アドレスではなくサーバーのホスト名 (FQDN) を指定してください。</string>
+    <string name="connections_field_rdp_kdc_optional">KDC サーバー (任意)</string>
+    <string name="connections_helper_rdp_kdc">空欄にすると _kerberos._tcp.&lt;realm&gt; の DNS SRV で自動検出します。手動指定する場合は host、host:port、または tcp://host:88 を入力してください。</string>
     <string name="connections_action_manage_tunnels">トンネルを管理…</string>
     <string name="connections_helper_cloudflare_routing">Cloudflare Tunnelコネクタ経由のルーティング。上記のホストがトンネルのホスト名として使用されます。ポートは適用されません（コネクタがアップストリームのSSHターゲットを決定します）。</string>
     <string name="connections_vnc_depth_24">24ビットカラー（最高品質）</string>
@@ -611,6 +618,10 @@
     <string name="connections_helper_forward_pulseaudio">端末の PulseAudio ブリッジを起動し、リモートポート 14713 をローカルポート 4713 にトンネルして SSH シェルで PULSE_SERVER=tcp:127.0.0.1:14713 をエクスポートします。</string>
     <string name="connections_toggle_persist_rediscovered_host">再検出された LAN アドレスを保存</string>
     <string name="connections_helper_persist_rediscovered_host">ローカルマシンが新しい IPv4 アドレスで同じ SSH ホスト鍵を提示したときにプロファイルを更新します。オフにすると、そのセッションのみ再検出されたアドレスで接続し、設定済みのホスト（WireGuard IP など）を保持します。</string>
+    <string name="connections_toggle_legacy_host_key_fallback">旧式の ssh-rsa ホストキーで再試行</string>
+    <string name="connections_helper_legacy_host_key_fallback">サーバーが旧式の SHA-1 ssh-rsa ホストキーのみを提供している場合、そのアルゴリズムを追加して接続を一度だけ再試行します。モダンなアルゴリズムが引き続き優先されるため、それらに対応したサーバーには影響しません。ハンドシェイクを弱める代わりに失敗させたい場合はオフにしてください。</string>
+    <string name="connections_toggle_netbird_ssh_jwt">NetBird SSH サインイン (JWT)</string>
+    <string name="connections_helper_netbird_ssh_jwt">サインインが必要な NetBird SSH サーバー向け：ブラウザで NetBird の ID で認証し、取得したトークンを SSH パスワードとして使用します。この接続が NetBird トンネルを使う場合のみ適用されます。</string>
     <string name="connections_field_saved_password">保存されたパスワード (SSH / sudo)</string>
     <string name="connections_helper_saved_password">任意。Android Keystore で暗号化され、SSH パスワードログインおよびターミナルでの生体認証付き sudo 自動入力に使用されます。</string>
     <string name="connections_auth_banner_title">SSH 認証</string>
@@ -624,4 +635,40 @@
     <string name="connections_local_mode_android">Android</string>
     <string name="connections_local_mode_shizuku">Shizuku</string>
     <string name="connections_local_shell_shizuku_desc">Shizuku（ADB uid 2000 または root）経由で特権 Android シェル (/system/bin/sh) を実行します。Shizuku が起動しており、権限が許可されている必要があります。</string>
+    <string name="connections_field_rdp_audio">サウンド再生</string>
+    <string name="connections_rdp_audio_device">このデバイスで再生</string>
+    <string name="connections_rdp_audio_remote">リモート PC で再生</string>
+    <string name="connections_rdp_audio_disabled">再生しない</string>
+    <string name="connections_toggle_rdp_clipboard">クリップボードを共有</string>
+    <string name="connections_helper_rdp_clipboard">既定ではオフです。このデバイスとリモートセッションの間でテキストの双方向クリップボード同期を有効にします。</string>
+    <string name="connections_field_rdp_shared_folder">共有フォルダー</string>
+    <string name="connections_rdp_shared_folder_none">なし</string>
+    <string name="connections_button_choose_folder">フォルダーを選択</string>
+    <string name="connections_helper_rdp_shared_folder">既定ではオフです。選択した1つのフォルダーをリダイレクトされたドライブとしてリモート PC に公開します。</string>
+    <string name="connections_toggle_rdp_location">位置情報を共有</string>
+    <string name="connections_helper_rdp_location">既定ではオフです。デバイスの GNSS/ネットワーク位置情報をリモートセッションに転送します。</string>
+    <string name="connections_toggle_rdp_camera">カメラを共有</string>
+    <string name="connections_helper_rdp_camera">既定ではオフです。ビデオキャプチャ用にデバイスのカメラをリモートセッションに公開します。</string>
+    <string name="connections_toggle_rdp_microphone">マイクを共有</string>
+    <string name="connections_helper_rdp_microphone">既定ではオフです。デバイスのマイク音声をリモートセッションに送信します。</string>
+    <string name="connections_toggle_local_shell_root">root として起動 (su)</string>
+    <string name="connections_helper_local_shell_root">デフォルトはオフです。Android シェルを開く際に su で対話型 root シェルを起動します。</string>
+    <string name="connections_field_local_working_dir">開始ディレクトリ</string>
+    <string name="connections_helper_local_working_dir">任意の初期ディレクトリ（例: / や /sdcard）。空欄の場合はアプリのデフォルトホームを使用します。</string>
+    <string name="connections_toggle_ssh_keepalive">SSH キープアライブ</string>
+    <string name="connections_helper_ssh_keepalive">定期的に SSH キープアライブを送信し、アイドル状態の接続がルーターやファイアウォールに切断されるのを防ぎます。</string>
+    <string name="connections_field_ssh_keepalive_interval">キープアライブ間隔（秒）</string>
+    <string name="connections_helper_ssh_keepalive_interval">空欄の場合はデフォルトの 15 秒になります。秒単位で任意の間隔（60 や 1 など）も指定できます。</string>
+    <string name="connections_toggle_local_color_prompt">カラープロンプト</string>
+    <string name="connections_helper_local_color_prompt">ユーザー名、ホスト名、ディレクトリ、非ゼロの終了コードを含むカラー mksh プロンプトを表示します。</string>
+    <string name="connections_field_local_custom_ps1">カスタムプロンプト (PS1)</string>
+    <string name="connections_helper_local_custom_ps1">mksh 用の任意の PS1 設定です。空欄の場合はデフォルトまたはカラープロンプトを使用し、~/.mkshrc が最後に読み込まれます。</string>
+    <string name="connections_field_local_shell_command">シェル実行ファイル</string>
+    <string name="connections_helper_local_shell_command">任意のシェルバイナリのパスまたは名前（例: /data/local/tmp/bin/zsh）。見つからない場合は /system/bin/sh にフォールバックします。</string>
+    <string name="connections_hostkey_weak_warning">警告: このサーバーは弱いホスト鍵を提示しました。サーバー側で Ed25519 を推奨します。</string>
+    <string name="connections_hostkey_rsa2048_warning">注意: RSA-2048 ホスト鍵です。このサーバーで Ed25519 ホスト鍵の有効化を検討してください。</string>
+    <string name="connections_toggle_refuse_rsa">RSA アルゴリズムを拒否</string>
+    <string name="connections_helper_refuse_rsa">この接続で RSA ホスト鍵および RSA ユーザー鍵を許可しません（Ed25519 / ECDSA のみ）。</string>
+    <string name="connections_toggle_require_pq_kex">耐量子 KEX を必須にする</string>
+    <string name="connections_helper_require_pq_kex">サーバーが mlkem768x25519 または sntrup761x25519 を使わない場合は接続を中止します。</string>
 </resources>

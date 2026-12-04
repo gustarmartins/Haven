@@ -122,7 +122,9 @@ internal class PresentationHostViewModel @Inject constructor(
         preferencesRepository.desktopLongPressAction,
         preferencesRepository.desktopTwoFingerTapAction,
         preferencesRepository.desktopThreeFingerTapAction,
-    ) { lp, two, three ->
+        preferencesRepository.desktopScrollSpeed,
+        preferencesRepository.desktopScrollInertia,
+    ) { lp, two, three, speed, inertia ->
         sh.haven.core.ui.DesktopMouseGestureConfig(
             longPressAction = sh.haven.core.ui.DesktopGestureAction.fromStorage(
                 lp,
@@ -136,6 +138,7 @@ internal class PresentationHostViewModel @Inject constructor(
                 three,
                 sh.haven.core.ui.DesktopGestureAction.NONE,
             ),
+            scroll = sh.haven.core.ui.RemoteScrollConfig(speed = speed, inertia = inertia),
         )
     }.stateIn(
         viewModelScope,
@@ -271,7 +274,6 @@ internal fun PresentationHost(viewModel: PresentationHostViewModel = hiltViewMod
         val u = upstream
         if (u != null) {
             displayed = u
-            if (!sheetState.isVisible) sheetState.show()
         } else if (displayed != null) {
             runCatching { sheetState.hide() }
             displayed = null
@@ -445,6 +447,12 @@ internal fun PresentationHost(viewModel: PresentationHostViewModel = hiltViewMod
                 }
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    LaunchedEffect(current.id, upstream?.id) {
+        if (shouldShowModalSheet(displayedId = current.id, upstreamId = upstream?.id)) {
+            runCatching { sheetState.show() }
         }
     }
 }

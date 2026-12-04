@@ -170,6 +170,15 @@ func setRosenpassInConfig(path string, enabled bool) error {
 // Blocks until the client has started, so a subsequent Dial has a netstack to
 // dial through.
 func StartTunnel(setupKey, stateDir, hostname, managementURL string, rosenpass bool) (*TunnelHandle, error) {
+	return StartTunnelWithProxy(setupKey, stateDir, hostname, managementURL, "", rosenpass)
+}
+
+// StartTunnelWithProxy joins a NetBird network like [StartTunnel], optionally
+// routing TCP underlay dials (management gRPC, signal gRPC, WebSocket relay,
+// TURN-over-TCP, and OIDC device-flow HTTP) through a carrier tunnel's
+// loopback SOCKS5 listener ("host:port", e.g. "127.0.0.1:41234") when
+// socks5Proxy is non-empty (#876).
+func StartTunnelWithProxy(setupKey, stateDir, hostname, managementURL, socks5Proxy string, rosenpass bool) (*TunnelHandle, error) {
 	if setupKey == "" {
 		return nil, errors.New("setup key required")
 	}
@@ -189,6 +198,7 @@ func StartTunnel(setupKey, stateDir, hostname, managementURL string, rosenpass b
 		DeviceName:    hostname,
 		SetupKey:      setupKey,
 		ManagementURL: managementURL, // empty = NetBird's hosted default
+		SOCKS5Proxy:   socks5Proxy,
 		ConfigPath:    configPath,
 		StatePath:     stateDir + "/state.json",
 		// Userspace netstack is the default and is what lets us dial without a
@@ -375,9 +385,33 @@ func (c *Conn) Write(data []byte) error {
 	return err
 }
 
+// RemoteAddrHost returns the literal IP of the remote peer, or empty if unknown.
+func (c *Conn) RemoteAddrHost() string {
+	if c.c.RemoteAddr() == nil {
+		return ""
+	}
+	if tcp, ok := c.c.RemoteAddr().(*net.TCPAddr); ok && tcp.IP != nil {
+		return tcp.IP.String()
+	}
+	host, _, err := net.SplitHostPort(c.c.RemoteAddr().String())
+	if err == nil {
+		return host
+	}
+	return ""
+}
+
 // Close closes the connection. Idempotent.
 func (c *Conn) Close() error {
 	return c.c.Close()
+}
+
+// SetDeadlineMs sets (timeoutMs > 0) or clears (timeoutMs <= 0) the read/write
+// deadline on the underlying connection.
+func (c *Conn) SetDeadlineMs(timeoutMs int64) error {
+	if timeoutMs > 0 {
+		return c.c.SetDeadline(time.Now().Add(time.Duration(timeoutMs) * time.Millisecond))
+	}
+	return c.c.SetDeadline(time.Time{})
 }
 
 // ReadFrom matches tsbridge.UDPConn.ReadFrom — same timeout semantics

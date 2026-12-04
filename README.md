@@ -37,8 +37,14 @@ kept outside the repository and is never uploaded to CI.
 
 <p align="center">
   <a href="https://github.com/GlassHaven/Haven/releases/latest">GitHub Releases</a> &bull;
-  <a href="https://f-droid.org/en/packages/sh.haven.app">F-Droid</a>
+  <a href="https://f-droid.org/en/packages/sh.haven.app">F-Droid</a> &bull;
+  <a href="https://github.com/GlassOnTin/mutiny">Mutiny Desktop Companion</a>
 </p>
+
+> **What Haven 6.0.0 adds:**
+> - **Two-limb phone + desktop workspace with [Mutiny 1.0.0](https://github.com/GlassOnTin/mutiny):** pair Haven with Mutiny on your Linux desktop over any Haven userspace tunnel (WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN, or AnyConnect, with no Android `VpnService` required) or SSH forward. Tap to pair in either direction, browse and hand off live `tmux`/`zellij` sessions, inspect and drive remote Mutiny panes from your phone, co-sign desktop consent prompts with HMAC-SHA256, mirror focus-aware notifications, and throw images, URLs, or clipboard text across devices.
+> - **Hardened inbound MCP over any userspace tunnel:** serve Haven's MCP endpoint over any of the six inbound userspace tunnels (off by default on fresh installs), protected by a source IP/CIDR allowlist checked before TLS or HTTP headers, a live `Allow new MCP pairings` lock with single-slot pairing, a 64-connection ceiling, `Mcp-Session-Id` origin/credential binding, and automatic HTTPS (`Tunnel TLS`: `Auto` or `Always HTTPS`).
+> - **SSH RSA-2048 migration & post-quantum readiness:** flag exact RSA bit lengths and weak/RSA-2048 keys in `Keys` and `known_hosts`, rotate saved connections and identities non-destructively with guided `Rotate to Ed25519…`, inspect live negotiated crypto (including PQ-hybrid KEX and strict KEX) and run read-only `Check server crypto` audits from Terminal `Session security…` or `audit_ssh_crypto`, and opt into global or per-profile `Refuse RSA algorithms` and `Require post-quantum KEX` policies across JSch and sshlib.
 
 <p align="center">
   <a href="https://github.com/GlassHaven/Haven/releases/download/v5.60.4/haven-transparency.mp4">
@@ -70,10 +76,11 @@ kept outside the repository and is never uploaded to CI.
 
 ## At a glance
 
+- **[Desktop companion (Mutiny)](https://github.com/GlassOnTin/mutiny)** — bidirectional pairing between Haven 6.0.0 and [Mutiny 1.0.0](https://github.com/GlassOnTin/mutiny) (pure Rust + GTK4 Linux desktop terminal) over userspace tunnels or SSH forwards: tap-to-pair, live `tmux`/`zellij` session tree and handoff, remote pane inspection and input, HMAC-signed cross-limb consent, focus-aware notification mirroring, and media/web/clipboard throw.
 - **[Terminal](docs/features/terminal.md)** — Mosh / Eternal Terminal / SSH, USB / Bluetooth / BLE serial consoles with a serial↔TCP bridge, tmux-aware session restore, configurable keyboard toolbar, OSC 7/8/9/52/133/777 integration.
 - **[Desktops](docs/features/desktops.md)** — VNC (RFB 3.8 / VeNCrypt), RDP (IronRDP + EGFX), SPICE (QEMU/KVM, GLZ/QUIC), GLKVM / PiKVM out-of-band HDMI+HID, a GPU-accelerated native Wayland compositor, and a multi-distro local-desktop manager.
 - **[Files & cloud](docs/features/files-and-cloud.md)** — unified browser for SFTP/SCP, SMB, and 60+ cloud providers; cross-filesystem copy/move, editor and image tools; plus on-device FFmpeg transcode, HLS streaming, and DLNA.
-- **[Connections](docs/features/connections.md)** — port forwarding (-L/-R/-D/-J), SOCKS/HTTP/Tor proxies, per-app WireGuard, Tailscale, NetBird & Cisco AnyConnect tunnels, port knocking and fwknop SPA, and SSH keys (incl. FIDO2/SK).
+- **[Connections](docs/features/connections.md)** — port forwarding (-L/-R/-D/-J), SOCKS/HTTP/Tor proxies, per-app WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN & Cisco AnyConnect userspace tunnels (outbound and inbound), port knocking and fwknop SPA, and SSH keys (FIDO2/SK, RSA-2048 audit, guided Ed25519 rotation, and opt-in refuse-RSA / require-PQ-KEX policies).
 - **[Email](docs/features/email.md)** — ProtonMail (bridge protocol) and any IMAP/SMTP mailbox; compose / reply / forward, multi-account, attachments; plus **Mail Rules** inbound automation.
 - **[AI chat](docs/features/chat.md)** — chat with self-hosted or API models (OpenAI-compatible, Ollama, Anthropic, Gemini) over per-profile tunnel routing; image attach for vision models, clipboard copy/paste both ways, opt-in encrypted saved transcripts.
 - **[Local Linux](docs/features/local-linux.md)** — a Linux userland via PRoot (no root, any Android 8+ device): Alpine, Debian, Ubuntu, Arch, or Void, side-by-side.
@@ -81,8 +88,8 @@ kept outside the repository and is never uploaded to CI.
 - **[USB card rescue console](docs/features/usb-recovery-live.md)** — plug in a failing SD card and the raw device reaches a Linux guest in seconds, ready for `ddrescue`; the rescued image lands in app storage.
 - **[USB forwarding](docs/features/usb.md)** — broker an attached USB device through Android and re-expose it to the agent, into the Linux guest, or over USB/IP to a **remote host** (e.g. a phone-hosted YubiKey, touch on the phone).
 - **[Reticulum](docs/features/reticulum.md)** — rnsh shell, file transfer, and `-L`/`-D` port forwarding over Reticulum mesh, pure Kotlin. The one transport that keeps working with no internet at all.
-- **[Agent transport (MCP)](docs/mcp-tools.md)** — an optional MCP server exposing ~230 consent-gated, audited tools — including on-device RapidOCR + 2D k-d tree spatial indexing for driving remote desktops (VNC, RDP, SPICE, GLKVM) and tools to see and operate Haven itself for a self-hosting build → install → verify loop.
-- **[Security](docs/features/security.md)** — biometric lock, no telemetry, encrypted backup/restore (AES-256-GCM).
+- **[Agent transport (MCP)](docs/mcp-tools.md)** — an optional MCP server exposing 257 consent-gated, audited tools over loopback, SSH forwards, or any of the six inbound userspace tunnels (with source IP/CIDR allowlist, live pairing lock, and `Tunnel TLS`), including on-device RapidOCR + 2D k-d tree spatial indexing for driving remote desktops (VNC, RDP, SPICE, GLKVM) and tools to see and operate Haven itself for a self-hosting build → install → verify loop.
+- **[Security](docs/features/security.md)** — biometric lock, no telemetry, encrypted backup/restore (AES-256-GCM), live SSH crypto and server `sshd` audits, guided Ed25519 key rotation, and opt-in strict SSH crypto policies.
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the full feature index.
 
@@ -91,6 +98,7 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full feature index.
 The list above is the parts; the point is how they compose. Each of these is one
 flow inside Haven — no second app, no `curl | ssh` incantation:
 
+- Walk away from your Linux workstation running [Mutiny](https://github.com/GlassOnTin/mutiny), open Haven on your phone over WireGuard or Yggdrasil, pick up the exact `tmux` session in a native SSH tab or inspect the live pane directly, and approve desktop agent actions from your pocket.
 - Tap a 4K MKV in Google Drive → FFmpeg transcodes it over HTTP and the result
   lands back in the same Drive folder, never touching local disk.
 - SSH to a box, forward its port, tap the VNC profile that targets `localhost` —
@@ -137,6 +145,8 @@ Both builds have the same features — SSH, Mosh, Eternal Terminal, VNC, RDP, SF
 > `apksigner verify --print-certs`):
 > - GitHub Releases: `ea03a3a70e1c11d0a78932f959b21f20d8735d9cd750997657cb7f7d7c2b90b3`
 > - F-Droid: `ea05a89431961b8ac53c36725452673c2be1c2d7b6e48771617b974e6092b332`
+
+Haven uses a rolling release cadence: new builds are cut directly as fixes and features pass CI rather than waiting for quarterly milestones. Check the release notes in **Settings → About** or on GitHub Releases before updating devices you rely on in production.
 
 ## Build from source
 

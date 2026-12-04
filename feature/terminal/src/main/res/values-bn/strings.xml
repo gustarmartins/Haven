@@ -159,6 +159,8 @@
     <string name="terminal_details_unavailable">এই ট্যাবের সংযোগ বিবরণ পড়া যায়নি।</string>
     <string name="terminal_mouse_requested_but_disabled">এই অ্যাপটি মাউস চাইছে। ব্যবহার করতে Settings → Terminal-এ “TUI অ্যাপে মাউস ইনপুট” চালু করুন।</string>
     <string name="terminal_dictate_unavailable">এই ডিভাইসে কোনো ভয়েস ইনপুট অ্যাপ নেই</string>
+    <string name="terminal_shortcut_toolbar_show">শর্টকাট টুলবার দেখান</string>
+    <string name="terminal_shortcut_toolbar_hide">শর্টকাট টুলবার লুকান</string>
 
     <!-- Inline-image consent (#583) -->
     <string name="terminal_inline_image_title">ইনলাইন ছবি</string>
@@ -184,4 +186,46 @@
     <string name="terminal_split_with_named">%1$s-এর সাথে স্প্লিট করুন</string>
     <string name="terminal_unsplit">স্প্লিট বন্ধ করুন</string>
     <string name="terminal_resize_split_panes">স্প্লিট প্যানের আকার পরিবর্তন করুন</string>
+    <string name="terminal_mutiny_open_in">Mutiny-তে খুলুন</string>
+    <string name="terminal_mutiny_present_menu">Mutiny-তে পাঠান…</string>
+    <string name="terminal_mutiny_sessions_menu">Mutiny সেশন…</string>
+    <string name="terminal_mutiny_sessions_title">Mutiny ডেস্কটপ সেশন</string>
+    <string name="terminal_mutiny_loading">Mutiny থেকে তথ্য আনা হচ্ছে…</string>
+    <string name="terminal_mutiny_mux_heading">মাল্টিপ্লেক্সার সেশন (SSH ট্যাবে যুক্ত করতে ট্যাপ করুন)</string>
+    <string name="terminal_mutiny_panes_heading">লাইভ Mutiny পেন (দেখতে ও চালাতে ট্যাপ করুন)</string>
+    <string name="terminal_mutiny_input_hint">রিমোট পেনের জন্য কমান্ড বা টেক্সট লিখুন…</string>
+    <string name="terminal_mutiny_present_title">Mutiny-তে প্রদর্শন</string>
+    <string name="terminal_mutiny_present_notice_label">নোটিশ বার্তা বা URL</string>
+    <string name="terminal_mutiny_present_media_label">অথবা ওয়ার্কস্টেশনে ছবির পাথ (Kitty গ্রাফিক্স)</string>
+    <string name="terminal_mutiny_present_send">পাঠান</string>
+    <string name="terminal_mutiny_shared_offer">Mutiny (%1$s) “%2$s” tmux সেশন শেয়ার করছে</string>
+    <string name="terminal_mutiny_shared_pair">পেয়ার করুন</string>
+    <string name="terminal_mutiny_shared_dismiss">বাতিল</string>
+    <string name="terminal_mutiny_shared_pairing">Mutiny (%1$s)-এর সাথে পেয়ার করা হচ্ছে…</string>
+    <string name="terminal_mutiny_shared_paired">Mutiny (%1$s)-এর সাথে পেয়ার হয়েছে</string>
+    <string name="terminal_session_security">সেশন নিরাপত্তা…</string>
+    <string name="terminal_security_title">সেশন নিরাপত্তা — %1$s</string>
+    <string name="terminal_security_unavailable">এই সেশনের জন্য নির্ধারিত SSH অ্যালগরিদম পাওয়া যায়নি।</string>
+    <string name="terminal_security_pq_badge">পোস্ট-কোয়ান্টাম হাইব্রিড কী এক্সচেঞ্জ সক্রিয়</string>
+    <string name="terminal_security_classical_badge">ক্লাসিক্যাল কী এক্সচেঞ্জ (পোস্ট-কোয়ান্টাম নয়)</string>
+    <string name="terminal_security_kex">KEX: %1$s</string>
+    <string name="terminal_security_host_key">হোস্ট কী: %1$s</string>
+    <string name="terminal_security_legacy_rsa_warning">সতর্কতা: পুরোনো SHA-1 RSA হোস্ট কী (ssh-rsa)।</string>
+    <string name="terminal_security_rsa_host_note">সার্ভার RSA হোস্ট কী ব্যবহার করেছে; Ed25519 অগ্রাধিকার দিন।</string>
+    <string name="terminal_security_cipher">সাইফার: %1$s</string>
+    <string name="terminal_security_mac">MAC: %1$s</string>
+    <string name="terminal_security_strict_kex_on">Strict KEX (Terrapin সুরক্ষা): সক্রিয়</string>
+    <string name="terminal_security_strict_kex_off">Strict KEX (Terrapin সুরক্ষা): ব্যবহৃত হয়নি</string>
+    <string name="terminal_security_server_banner">সার্ভার: %1$s</string>
+    <string name="terminal_security_auditing">সার্ভারের SSH কনফিগারেশন পরীক্ষা করা হচ্ছে…</string>
+    <string name="terminal_security_audit_failed">সার্ভারের SSH কনফিগারেশন যাচাই করা যায়নি (exec চ্যানেল অনুপলব্ধ বা সময় শেষ)।</string>
+    <string name="terminal_security_server_check_header">সার্ভার যাচাই</string>
+    <string name="terminal_security_server_ed25519_yes">Ed25519 হোস্ট কী: উপস্থিত</string>
+    <string name="terminal_security_server_ed25519_no">Ed25519 হোস্ট কী: অনুপস্থিত</string>
+    <string name="terminal_security_server_pq_yes">পোস্ট-কোয়ান্টাম হাইব্রিড KEX: সমর্থিত</string>
+    <string name="terminal_security_server_pq_no">পোস্ট-কোয়ান্টাম হাইব্রিড KEX: পাওয়া যায়নি</string>
+    <string name="terminal_security_server_rsa_bits">সার্ভারে এখনো একটি RSA-%1$d হোস্ট কী চালু আছে।</string>
+    <string name="terminal_security_copy_command">কমান্ড কপি করুন</string>
+    <string name="terminal_security_command_copied">কমান্ড কপি হয়েছে</string>
+    <string name="terminal_security_check_server">সার্ভার ক্রিপ্টো যাচাই করুন</string>
 </resources>

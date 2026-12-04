@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mekki Haven</string>
+    <string name="app_name">Haven (Mekki)</string>
 
 
     <!-- Common strings shared across modules -->
@@ -87,10 +87,10 @@
     <string name="app_desktop_delete_distro_confirm_title">Supprimer %1$s ?</string>
     <string name="app_desktop_delete_distro_confirm_body">Ceci efface le rootfs et récupère son espace disque. Les paquets que vous avez installés et les fichiers de cette distribution seront perdus. Elle sera reconfigurée à la prochaine ouverture.</string>
     <string name="app_desktop_add_distro">+ %1$s  (~%2$d Mo)</string>
-    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s — émulé, plus lent  (~%3$d Mo)</string>
+    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s (émulé : plus lent, consomme plus de batterie, ~%3$d Mo)</string>
     <string name="app_desktop_add_distro_confirm_title">Télécharger %1$s ?</string>
     <string name="app_desktop_add_distro_confirm_body">Cela télécharge et extrait le rootfs, environ %1$d Mo. Cela peut prendre un moment sur une connexion lente.</string>
-    <string name="app_desktop_add_foreign_distro_confirm_body">Cela télécharge et extrait le rootfs %1$s pour une utilisation émulée, environ %2$d Mo. Cela peut prendre un moment sur une connexion lente.</string>
+    <string name="app_desktop_add_foreign_distro_confirm_body">Cela télécharge et extrait le rootfs %1$s pour l\'émulation QEMU, environ %2$d Mo. Les distributions émulées sont plus lentes et consomment davantage de processeur et de batterie que les distributions natives. Cela peut prendre un moment sur une connexion lente.</string>
     <string name="app_desktop_usb_drive_picker_title">Quel disque USB ouvrir ?</string>
     <string name="app_desktop_usb_route_title">Comment ouvrir %1$s ?</string>
     <string name="app_desktop_usb_route_body">Android a monté ce disque sous « %1$s ». Parcourez-le directement (rapide) ou ouvrez-le dans une petite VM Linux — démarrage plus lent, mais elle lit les systèmes de fichiers qu\'Android ne sait pas lire, comme les partitions ext4/GPT et LUKS.</string>
@@ -146,6 +146,10 @@
     <string name="app_agent_allow_for_minutes">Autoriser pendant %1$dm</string>
     <string name="app_agent_pair">Associer</string>
     <string name="app_agent_block_client">Bloquer</string>
+    <string name="app_agent_egress_title">Autoriser l\'accès Internet ?</string>
+    <string name="app_agent_egress_scheme">Schéma : %1$s</string>
+    <string name="app_agent_egress_allow_once">Autoriser une fois</string>
+    <string name="app_agent_egress_allow_session">Autoriser la session</string>
     <string name="app_present_app_missing_details">La fenêtre d\'application n\'a pas de détails de connexion.</string>
     <string name="app_present_dismiss">Ignorer</string>
     <string name="app_present_image_shared_cd">Image partagée par l\'agent</string>
@@ -404,4 +408,24 @@
     <string name="app_desktop_engine_description">Moteur pour les terminaux et bureaux arm64 natifs. Revient automatiquement à PRoot lorsque l’émulation QEMU, la redirection des ports bas ou le blocage du trafic direct est actif.</string>
     <string name="app_desktop_engine_proot">PRoot (par défaut)</string>
     <string name="app_desktop_engine_chroot_ng">chroot-ng (seccomp, arm64)</string>
+    <string name="app_recipe_import_button">Importer une recette…</string>
+    <string name="app_recipe_import_title">Importer une recette invitée</string>
+    <string name="app_recipe_import_description">Chargez un manifeste de recette depuis une URL HTTPS ou un fichier JSON. Vérifiez les commandes shell générées avant l’ajout.</string>
+    <string name="app_recipe_import_url_label">URL HTTPS du manifeste (facultatif)</string>
+    <string name="app_recipe_import_sha256_label">SHA-256 attendu (facultatif, 64 hex)</string>
+    <string name="app_recipe_import_json_label">Ou collez le JSON de la recette</string>
+    <string name="app_recipe_import_load_file">Charger un fichier .json</string>
+    <string name="app_recipe_import_review">Vérifier les scripts</string>
+    <string name="app_recipe_import_confirm">Ajouter les recettes</string>
+    <string name="widget_connections_title">Haven</string>
+    <string name="widget_connections_description">Lancez rapidement vos connexions SSH, bureau et stockage enregistrées.</string>
+    <string name="widget_connections_empty">Aucune connexion enregistrée</string>
+    <string name="widget_connections_filter_action">Filtrer</string>
+    <string name="widget_config_title">Configurer le widget de connexions</string>
+    <string name="widget_config_group_heading">Afficher les connexions de</string>
+    <string name="widget_config_all_connections">Toutes les connexions</string>
+    <string name="widget_config_sort_heading">Ordre de tri</string>
+    <string name="widget_config_sort_saved">Ordre enregistré</string>
+    <string name="widget_config_sort_recent">Récemment connectées d’abord</string>
+    <string name="widget_config_save">Enregistrer</string>
 </resources>

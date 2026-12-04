@@ -58,6 +58,22 @@ interface SshConnection : Closeable {
     /** True when the last connect verified the host via a trusted CA host cert (#133). */
     val hostVerifiedByCa: Boolean
 
+    /**
+     * True when the last successful connect only got through by falling back
+     * to the SHA-1 `ssh-rsa` host key algorithm — see [LegacyHostKeyFallback].
+     * Callers surface it as a warning so the weakened algorithm is visible
+     * rather than silent.
+     */
+    val usedLegacyHostKeyFallback: Boolean
+
+    /**
+     * Negotiated cryptographic parameters of the active transport (KEX,
+     * server host-key algorithm, ciphers, MACs, strict-KEX), or null before
+     * connect / after disconnect.
+     */
+    val negotiatedCrypto: SshNegotiatedCrypto?
+        get() = null
+
     suspend fun connect(
         config: ConnectionConfig,
         connectTimeoutMs: Int = 10_000,
@@ -67,6 +83,7 @@ interface SshConnection : Closeable {
         confirmOtp: Boolean = false,
         preConnect: (suspend () -> Unit)? = null,
         trustedHostCaKeys: List<String> = emptyList(),
+        hostKeyGate: (suspend (KnownHostEntry) -> Unit)? = null,
     ): KnownHostEntry?
 
     fun connectBlocking(
@@ -78,6 +95,7 @@ interface SshConnection : Closeable {
         confirmOtp: Boolean = false,
         preConnect: (() -> Unit)? = null,
         trustedHostCaKeys: List<String> = emptyList(),
+        hostKeyGate: ((KnownHostEntry) -> Unit)? = null,
     ): KnownHostEntry?
 
     suspend fun isAlive(timeoutMs: Long = 5_000L): Boolean
@@ -119,3 +137,12 @@ interface SshConnection : Closeable {
 
     fun disconnect()
 }
+
+/**
+ * Thrown when a pre-authentication `hostKeyGate` rejects the server's host key
+ * during key exchange (before any `SSH_MSG_USERAUTH_REQUEST` is sent).
+ */
+class SshHostKeyRejectedException(
+    val hostKey: KnownHostEntry,
+    message: String = "Host key rejected for ${hostKey.hostname}:${hostKey.port}",
+) : Exception(message)

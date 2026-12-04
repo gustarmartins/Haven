@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mekki Haven</string>
+    <string name="app_name">Haven (Mekki)</string>
 
 
     <!-- Common strings shared across modules -->
@@ -87,10 +87,10 @@
     <string name="app_desktop_delete_distro_confirm_title">حذف %1$s؟</string>
     <string name="app_desktop_delete_distro_confirm_body">يؤدي هذا إلى محو نظام الملفات الجذري (rootfs) واسترجاع مساحته على القرص. ستفقد الحزم التي ثبّتها والملفات الموجودة في هذه التوزيعة. ستتم إعادة تهيئتها في المرة التالية التي تفتحها فيها.</string>
     <string name="app_desktop_add_distro">+ %1$s  (~%2$d MB)</string>
-    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s — عبر المحاكاة، أبطأ  (~%3$d MB)</string>
+    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s (عبر المحاكاة: أبطأ، استهلاك أعلى للبطارية، ~%3$d MB)</string>
     <string name="app_desktop_add_distro_confirm_title">تنزيل %1$s؟</string>
     <string name="app_desktop_add_distro_confirm_body">يؤدي هذا إلى تنزيل واستخراج نظام الجذر rootfs، حوالي %1$d ميغابايت. قد يستغرق بعض الوقت على اتصال بطيء.</string>
-    <string name="app_desktop_add_foreign_distro_confirm_body">يؤدي هذا إلى تنزيل واستخراج نظام الجذر rootfs لـ %1$s للاستخدام المحاكى، حوالي %2$d ميغابايت. قد يستغرق بعض الوقت على اتصال بطيء.</string>
+    <string name="app_desktop_add_foreign_distro_confirm_body">يؤدي هذا إلى تنزيل واستخراج نظام الجذر rootfs لـ %1$s لمحاكاة QEMU، حوالي %2$d ميغابايت. تعمل التوزيعات المحاكاة ببطء أكبر وتستهلك قدراً أكبر من المعالج والبطارية مقارنةً بالتوزيعات الأصلية. قد يستغرق الأمر بعض الوقت على اتصال بطيء.</string>
     <string name="app_desktop_usb_drive_picker_title">أي محرك أقراص USB تريد فتحه؟</string>
     <string name="app_desktop_usb_route_title">كيف تريد فتح %1$s؟</string>
     <string name="app_desktop_usb_route_body">ركّب أندرويد هذا القرص باسم “%1$s”. تصفحه مباشرة (أسرع)، أو افتحه داخل آلة لينكس افتراضية صغيرة — أبطأ في الإقلاع، لكنها تقرأ أنظمة ملفات لا يستطيع أندرويد قراءتها، مثل أقسام ext4/GPT وLUKS.</string>
@@ -146,6 +146,10 @@
     <string name="app_agent_allow_for_minutes">سماح لمدة %1$d د</string>
     <string name="app_agent_pair">إقران</string>
     <string name="app_agent_block_client">حظر</string>
+    <string name="app_agent_egress_title">هل تسمح بالاتصال بالإنترنت؟</string>
+    <string name="app_agent_egress_scheme">النظام: %1$s</string>
+    <string name="app_agent_egress_allow_once">السماح مرة واحدة</string>
+    <string name="app_agent_egress_allow_session">السماح للجلسة</string>
     <string name="app_present_app_missing_details">نافذة التطبيق تفتقر إلى تفاصيل الاتصال.</string>
     <string name="app_present_dismiss">إغلاق</string>
     <string name="app_present_image_shared_cd">صورة مشاركة من الوكيل</string>
@@ -420,4 +424,24 @@
     <string name="app_desktop_engine_description">المحرك المستخدم لأصداف وسطح مكتب arm64 الأصليين. يعود تلقائياً إلى PRoot عند تفعيل محاكاة QEMU أو إعادة توجيه المنافذ المنخفضة أو حظر الاتصالات المباشرة.</string>
     <string name="app_desktop_engine_proot">PRoot (افتراضي)</string>
     <string name="app_desktop_engine_chroot_ng">chroot-ng (seccomp، arm64)</string>
+    <string name="app_recipe_import_button">استيراد وصفة…</string>
+    <string name="app_recipe_import_title">استيراد وصفة ضيف</string>
+    <string name="app_recipe_import_description">حمّل بيان وصفة من رابط HTTPS أو ملف JSON. راجع أوامر الصدفة المُنشأة قبل الإضافة.</string>
+    <string name="app_recipe_import_url_label">رابط HTTPS للبيان (اختياري)</string>
+    <string name="app_recipe_import_sha256_label">بصمة SHA-256 المتوقعة (اختياري، 64 خانة ست عشرية)</string>
+    <string name="app_recipe_import_json_label">أو الصق JSON الخاص بالوصفة</string>
+    <string name="app_recipe_import_load_file">تحميل ملف .json</string>
+    <string name="app_recipe_import_review">مراجعة النصوص البرمجية</string>
+    <string name="app_recipe_import_confirm">إضافة الوصفات</string>
+    <string name="widget_connections_title">Haven</string>
+    <string name="widget_connections_description">تشغيل سريع لاتصالات SSH وسطح المكتب والتخزين المحفوظة.</string>
+    <string name="widget_connections_empty">لا توجد اتصالات محفوظة</string>
+    <string name="widget_connections_filter_action">تصفية</string>
+    <string name="widget_config_title">ضبط أداة الاتصالات</string>
+    <string name="widget_config_group_heading">عرض الاتصالات من</string>
+    <string name="widget_config_all_connections">كل الاتصالات</string>
+    <string name="widget_config_sort_heading">ترتيب الفرز</string>
+    <string name="widget_config_sort_saved">الترتيب المحفوظ</string>
+    <string name="widget_config_sort_recent">المتصل بها مؤخرًا أولاً</string>
+    <string name="widget_config_save">حفظ</string>
 </resources>

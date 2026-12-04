@@ -92,6 +92,7 @@ class DesktopViewModel @Inject constructor(
     private val systemVmManager: sh.haven.core.local.SystemVmManager,
     private val umlDesktopManager: sh.haven.core.local.uml.UmlDesktopManager,
     private val tlsCertVerifier: sh.haven.core.data.agent.TlsCertVerifier,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val agentActivityHolder: sh.haven.core.data.agent.AgentActivityHolder =
         sh.haven.core.data.agent.AgentActivityHolder(),
 ) : ViewModel() {
@@ -1149,6 +1150,173 @@ class DesktopViewModel @Inject constructor(
         }
     }
 
+    // --- Community guest recipe import & script preview (#891) ---
+
+    private val guestRecipeRepository get() = localSessionManager.guestRecipeRepository
+
+    val importedRecipeManifest: StateFlow<sh.haven.core.local.proot.GuestRecipeManifest> =
+        guestRecipeRepository.importedManifest
+
+    data class RecipeImportDraft(
+        val url: String = "",
+        val sha256: String = "",
+        val jsonText: String = "",
+        val loading: Boolean = false,
+        val error: String? = null,
+        val previewJsonText: String? = null,
+        val previewSummary: String? = null,
+        val previewScripts: String? = null,
+    )
+
+    private val _recipeImportDraft = MutableStateFlow<RecipeImportDraft?>(null)
+    val recipeImportDraft: StateFlow<RecipeImportDraft?> = _recipeImportDraft.asStateFlow()
+
+    fun openRecipeImportDialog() {
+        _recipeImportDraft.value = RecipeImportDraft()
+    }
+
+    fun dismissRecipeImportDialog() {
+        _recipeImportDraft.value = null
+    }
+
+    fun updateRecipeImportDraft(
+        url: String? = null,
+        sha256: String? = null,
+        jsonText: String? = null,
+    ) {
+        _recipeImportDraft.update { cur ->
+            val base = cur ?: RecipeImportDraft()
+            base.copy(
+                url = url ?: base.url,
+                sha256 = sha256 ?: base.sha256,
+                jsonText = jsonText ?: base.jsonText,
+                error = null,
+                previewJsonText = null,
+                previewSummary = null,
+                previewScripts = null,
+            )
+        }
+    }
+
+    fun clearRecipeImportPreview() {
+        _recipeImportDraft.update { cur ->
+            cur?.copy(
+                error = null,
+                previewJsonText = null,
+                previewSummary = null,
+                previewScripts = null,
+            )
+        }
+    }
+
+    fun previewRecipeImport() {
+        val snap = _recipeImportDraft.value ?: return
+        if (snap.loading) return
+        _recipeImportDraft.update { it?.copy(loading = true, error = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val rawJson = when {
+                    snap.jsonText.isNotBlank() -> snap.jsonText
+                    snap.url.isNotBlank() -> guestRecipeRepository.fetchManifestJson(
+                        httpsUrl = snap.url.trim(),
+                        expectedSha256 = snap.sha256.trim().ifEmpty { null },
+                    )
+                    else -> throw sh.haven.core.local.proot.RecipeValidationException(
+                        "Enter an https:// manifest URL or paste recipe JSON.",
+                    )
+                }
+                val manifest = sh.haven.core.local.proot.GuestRecipeManifest.parse(rawJson)
+                if (manifest.packs.isEmpty() && manifest.services.isEmpty()) {
+                    throw sh.haven.core.local.proot.RecipeValidationException(
+                        "Manifest contains no app packs or service presets.",
+                    )
+                }
+                for (p in manifest.packs) {
+                    if (sh.haven.core.local.proot.GuestAppCatalog.byId(p.id) != null) {
+                        throw sh.haven.core.local.proot.RecipeValidationException(
+                            "Pack '${p.id}' conflicts with a built-in GuestAppCatalog entry.",
+                        )
+                    }
+                }
+                for (s in manifest.services) {
+                    if (sh.haven.core.local.proot.GuestServiceCatalog.byId(s.id) != null) {
+                        throw sh.haven.core.local.proot.RecipeValidationException(
+                            "Service '${s.id}' conflicts with a built-in GuestServiceCatalog entry.",
+                        )
+                    }
+                }
+                val activeFamily = prootManager.activeDistro.family
+                val scripts = buildString {
+                    manifest.packs.forEachIndexed { i, pack ->
+                        if (i > 0) append("\n\n")
+                        val fam = if (pack.packages.containsKey(activeFamily)) {
+                            activeFamily
+                        } else {
+                            pack.packages.keys.first()
+                        }
+                        append(sh.haven.core.local.proot.GuestRecipeManifest.previewPackInstall(pack, fam))
+                    }
+                    manifest.services.forEachIndexed { i, svc ->
+                        if (isNotEmpty() || i > 0) append("\n\n")
+                        val fam = if (svc.packages.containsKey(activeFamily)) {
+                            activeFamily
+                        } else {
+                            svc.packages.keys.first()
+                        }
+                        append(sh.haven.core.local.proot.GuestRecipeManifest.previewServiceInstall(svc, fam))
+                    }
+                }
+                val summary = buildString {
+                    val parts = mutableListOf<String>()
+                    if (manifest.packs.isNotEmpty()) {
+                        parts.add("${manifest.packs.size} app pack(s): ${manifest.packs.joinToString { it.label }}")
+                    }
+                    if (manifest.services.isNotEmpty()) {
+                        parts.add("${manifest.services.size} service(s): ${manifest.services.joinToString { it.label }}")
+                    }
+                    append(parts.joinToString(" · "))
+                }
+                _recipeImportDraft.update { cur ->
+                    cur?.copy(
+                        loading = false,
+                        error = null,
+                        previewJsonText = rawJson,
+                        previewSummary = summary,
+                        previewScripts = scripts,
+                    )
+                }
+            } catch (e: Exception) {
+                _recipeImportDraft.update { cur ->
+                    cur?.copy(loading = false, error = e.message ?: "Invalid recipe manifest")
+                }
+            }
+        }
+    }
+
+    fun confirmRecipeImport() {
+        val rawJson = _recipeImportDraft.value?.previewJsonText ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val res = guestRecipeRepository.importJson(rawJson)
+                val total = res.packIds.size + res.serviceIds.size
+                _recipeImportDraft.value = null
+                _userMessages.emit("Added $total guest recipe(s)")
+            } catch (e: Exception) {
+                _recipeImportDraft.update { cur ->
+                    cur?.copy(error = e.message ?: "Failed to import recipe manifest")
+                }
+            }
+        }
+    }
+
+    fun removeImportedRecipe(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (guestRecipeRepository.removeImported(id)) {
+                _userMessages.emit("Removed imported recipe '$id'")
+            }
+        }
+    }
+
     // --- Installed-app launcher ("Browse installed apps", xfce4-style menu) ---
 
     private val _installedApps = MutableStateFlow<AppScanResult?>(null)
@@ -1345,8 +1513,16 @@ class DesktopViewModel @Inject constructor(
                         sshSessionId = sshSessionId,
                         profileId = profile.id,
                         useNla = profile.rdpUseNla,
+                        useKerberos = profile.rdpUseKerberos,
+                        kdcUrl = profile.rdpKdcUrl,
                         colorDepth = profile.rdpColorDepth,
                         keyboardLayout = profile.keyboardLayout,
+                        enableClipboard = profile.rdpClipboard,
+                        audioMode = profile.rdpAudioMode,
+                        sharedFolderUri = profile.rdpSharedFolderUri,
+                        enableLocation = profile.rdpLocation,
+                        enableCamera = profile.rdpCamera,
+                        enableMicrophone = profile.rdpMicrophone,
                     )
                 }
                 profile.isSpice -> {
@@ -2463,8 +2639,16 @@ class DesktopViewModel @Inject constructor(
         sshSessionId: String? = null,
         profileId: String? = null,
         useNla: Boolean = true,
+        useKerberos: Boolean? = null,
+        kdcUrl: String? = null,
         colorDepth: Int = 16,
         keyboardLayout: String? = null,
+        enableClipboard: Boolean? = null,
+        audioMode: String? = null,
+        sharedFolderUri: String? = null,
+        enableLocation: Boolean? = null,
+        enableCamera: Boolean? = null,
+        enableMicrophone: Boolean? = null,
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             // Deduplicate: if a tab for the same connection exists, reuse or replace
@@ -2535,6 +2719,7 @@ class DesktopViewModel @Inject constructor(
                 val error = MutableStateFlow<String?>(null)
                 val cursor = MutableStateFlow<CursorOverlay?>(null)
                 val pointerPos = MutableStateFlow(0 to 0)
+                val remoteClipboard = MutableStateFlow<String?>(null)
 
                 val verboseEnabled = preferencesRepository.verboseLoggingEnabled.first()
                 val verboseBuffer = if (verboseEnabled) ConcurrentLinkedQueue<String>() else null
@@ -2545,9 +2730,49 @@ class DesktopViewModel @Inject constructor(
                 // and never announces a resize).
                 val rdpWidth = preferencesRepository.rdpDesktopWidth.first()
                 val rdpHeight = preferencesRepository.rdpDesktopHeight.first()
-                val effectiveLayout = keyboardLayout
-                    ?: profileId?.let { connectionRepository.getById(it)?.keyboardLayout }
+                val storedProfile = profileId?.let { connectionRepository.getById(it) }
+                val effectiveLayout = keyboardLayout ?: storedProfile?.keyboardLayout
                 val layoutKlid = sh.haven.core.rdp.keyboardLayoutKlidForTag(effectiveLayout)
+                val effectiveClipboard = enableClipboard
+                    ?: storedProfile?.rdpClipboard
+                    ?: preferencesRepository.remoteClipboardToLocalEnabled.first()
+                val effectiveAudioMode = when (
+                    ConnectionProfile.RdpAudioMode.fromRaw(audioMode ?: storedProfile?.rdpAudioMode)
+                ) {
+                    ConnectionProfile.RdpAudioMode.PLAY_ON_DEVICE ->
+                        sh.haven.core.rdp.RdpSoundMode.PLAY_ON_DEVICE
+                    ConnectionProfile.RdpAudioMode.PLAY_ON_SERVER ->
+                        sh.haven.core.rdp.RdpSoundMode.PLAY_ON_SERVER
+                    ConnectionProfile.RdpAudioMode.DISABLED ->
+                        sh.haven.core.rdp.RdpSoundMode.DISABLED
+                }
+                val effectiveSharedFolderUri = (sharedFolderUri ?: storedProfile?.rdpSharedFolderUri)
+                    ?.takeIf { it.isNotBlank() }
+                val sharedDriveBackend = effectiveSharedFolderUri?.let { rawUri ->
+                    runCatching {
+                        sh.haven.core.rdp.RdpSafDriveBackend.fromTreeUri(
+                            appContext,
+                            android.net.Uri.parse(rawUri),
+                        )
+                    }.onFailure { err ->
+                        Log.w(TAG, "Could not open RDP shared folder for tab $tabId: ${err.message}")
+                    }.getOrNull()
+                }
+
+                val effectiveLocation = enableLocation
+                    ?: storedProfile?.rdpLocation
+                    ?: false
+                val effectiveCamera = enableCamera
+                    ?: storedProfile?.rdpCamera
+                    ?: false
+                val effectiveMicrophone = enableMicrophone
+                    ?: storedProfile?.rdpMicrophone
+                    ?: false
+                val effectiveKerberos = useKerberos
+                    ?: storedProfile?.rdpUseKerberos
+                    ?: false
+                val effectiveKdcUrl = (kdcUrl ?: storedProfile?.rdpKdcUrl)
+                    ?.takeIf { it.isNotBlank() }
 
                 val session = RdpSession(
                     sessionId = "rdp-$tabId",
@@ -2562,13 +2787,71 @@ class DesktopViewModel @Inject constructor(
                     colorDepth = colorDepth,
                     verboseBuffer = verboseBuffer,
                     socksProxy = rdpSocksProxy,
+                    certHost = host,
+                    certPort = port,
                     keyboardLayout = effectiveLayout,
+                    enableClipboard = effectiveClipboard,
+                    audioMode = effectiveAudioMode,
+                    sharedDriveBackend = sharedDriveBackend,
+                    enableLocation = effectiveLocation,
+                    locationForwarderFactory = if (effectiveLocation) {
+                        { s ->
+                            sh.haven.core.rdp.RdpLocationForwarder.create(
+                                context = appContext,
+                                sink = { lat, lon, alt -> s.sendLocation(lat, lon, alt) },
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    enableCamera = effectiveCamera,
+                    cameraBackendFactory = if (effectiveCamera) {
+                        { s ->
+                            sh.haven.core.rdp.RdpCameraBackend.create(
+                                context = appContext,
+                                hasPendingRequest = { camId -> s.hasPendingCameraRequest(camId) },
+                                pushSample = { camId, bytes -> s.pushCameraSample(camId, bytes) },
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    enableMicrophone = effectiveMicrophone,
+                    microphoneBackendFactory = if (effectiveMicrophone) {
+                        { s ->
+                            sh.haven.core.rdp.RdpMicrophoneBackend.create(
+                                context = appContext,
+                                sessionId = s.sessionId,
+                                pushPcm = { bytes -> s.pushMicrophonePcm(bytes) },
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    useKerberos = effectiveKerberos,
+                    kdcUrl = effectiveKdcUrl,
+                    kdcResolver = { explicit, user, dom, viaSocks ->
+                        sh.haven.core.rdp.AndroidKdcResolver.resolve(
+                            context = appContext,
+                            explicitKdcUrl = explicit,
+                            username = user,
+                            domain = dom,
+                            useSocksProxy = viaSocks,
+                        )
+                    },
                 )
                 session.onFrameUpdate = { bitmap -> frame.value = bitmap }
                 session.onCursorUpdate = { bmp, hx, hy ->
                     cursor.value = if (bmp == null) null else CursorOverlay(bmp, hx, hy)
                 }
                 session.onCursorPosition = { x, y -> pointerPos.value = x to y }
+                session.onRemoteClipboard = { text ->
+                    // Length only — never log clipboard contents (#518).
+                    Log.d(TAG, "RDP clipboard ($tabId): ${text.length} chars")
+                    if (effectiveClipboard && text.isNotEmpty()) {
+                        remoteClipboard.value = text
+                    }
+                }
                 session.onError = { e ->
                     Log.e(TAG, "RDP error on tab $tabId", e)
                     error.value = describeRdpError(e, host, port)
@@ -2645,9 +2928,14 @@ class DesktopViewModel @Inject constructor(
                     _error = error,
                     _cursor = cursor,
                     _pointerPos = pointerPos,
+                    _remoteClipboard = remoteClipboard,
                     tunnelLease = tunnelLease,
                     profileId = profileId,
                     keyboardLayoutKlid = layoutKlid,
+                    clipboardEnabled = effectiveClipboard,
+                    locationEnabled = effectiveLocation,
+                    cameraEnabled = effectiveCamera,
+                    microphoneEnabled = effectiveMicrophone,
                 )
 
                 val tabs = _tabs.value.toMutableList()
@@ -3153,6 +3441,9 @@ class DesktopViewModel @Inject constructor(
                             frame.value
                         },
                         activeBounds = { session.activeLeftPx to session.activeWidthPx },
+                        wobbleExpected = { session.jigglerActive() },
+                        hidInactivity = { session.hidInactivitySeconds() },
+                        jigglerState = { session.jigglerState() },
                     ),
                 )
                 desktopSessionRegistry.registerInputHandle(

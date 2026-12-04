@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mekki Haven</string>
+    <string name="app_name">Haven (Mekki)</string>
 
 
     <!-- Common strings shared across modules -->
@@ -87,10 +87,10 @@
     <string name="app_desktop_delete_distro_confirm_title">删除 %1$s？</string>
     <string name="app_desktop_delete_distro_confirm_body">这会删除 rootfs 并回收其占用的磁盘空间。你在此发行版中安装的软件包和文件都将丢失。下次打开时会重新初始化。</string>
     <string name="app_desktop_add_distro">+ %1$s  (~%2$d MB)</string>
-    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s — 模拟运行，较慢  (~%3$d MB)</string>
+    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s（模拟运行：较慢、更耗电，~%3$d MB）</string>
     <string name="app_desktop_add_distro_confirm_title">下载 %1$s？</string>
     <string name="app_desktop_add_distro_confirm_body">这将下载并解压 rootfs，约 %1$d MB。在慢速连接上可能需要一段时间。</string>
-    <string name="app_desktop_add_foreign_distro_confirm_body">这将下载并解压用于模拟运行的 %1$s rootfs，约 %2$d MB。在慢速连接上可能需要一段时间。</string>
+    <string name="app_desktop_add_foreign_distro_confirm_body">这将下载并解压用于 QEMU 模拟运行的 %1$s rootfs，约 %2$d MB。模拟运行的发行版速度较慢，且比原生发行版消耗更多 CPU 和电量。在慢速连接上可能需要一段时间。</string>
     <string name="app_desktop_usb_drive_picker_title">打开哪个 USB 驱动器？</string>
     <string name="app_desktop_usb_route_title">如何打开 %1$s？</string>
     <string name="app_desktop_usb_route_body">Android 已将该驱动器挂载为“%1$s”。可直接浏览（更快），或在小型 Linux 虚拟机中打开——启动较慢，但能读取 Android 无法识别的文件系统，如 ext4/GPT 分区和 LUKS。</string>
@@ -146,6 +146,10 @@
     <string name="app_agent_allow_for_minutes">允许 %1$d 分钟</string>
     <string name="app_agent_pair">配对</string>
     <string name="app_agent_block_client">屏蔽</string>
+    <string name="app_agent_egress_title">允许互联网出站？</string>
+    <string name="app_agent_egress_scheme">协议：%1$s</string>
+    <string name="app_agent_egress_allow_once">允许一次</string>
+    <string name="app_agent_egress_allow_session">允许本次会话</string>
     <string name="app_present_app_missing_details">应用窗口缺少连接详情。</string>
     <string name="app_present_dismiss">关闭</string>
     <string name="app_present_image_shared_cd">代理分享的图片</string>
@@ -400,4 +404,24 @@
     <string name="app_desktop_engine_description">用于原生 arm64 终端与桌面的运行引擎。启用 QEMU 模拟、低端口重映射或直接流量拦截时会自动回退到 PRoot。</string>
     <string name="app_desktop_engine_proot">PRoot（默认）</string>
     <string name="app_desktop_engine_chroot_ng">chroot-ng（seccomp，arm64）</string>
+    <string name="app_recipe_import_button">导入配方…</string>
+    <string name="app_recipe_import_title">导入容器安装配方</string>
+    <string name="app_recipe_import_description">从 HTTPS 链接或 JSON 文件加载配方清单，并在添加前检查生成的 Shell 命令。</string>
+    <string name="app_recipe_import_url_label">清单 HTTPS 链接（可选）</string>
+    <string name="app_recipe_import_sha256_label">预期 SHA-256（可选，64 位十六进制）</string>
+    <string name="app_recipe_import_json_label">或粘贴配方 JSON</string>
+    <string name="app_recipe_import_load_file">加载 .json 文件</string>
+    <string name="app_recipe_import_review">检查脚本</string>
+    <string name="app_recipe_import_confirm">添加配方</string>
+    <string name="widget_connections_title">Haven</string>
+    <string name="widget_connections_description">快速启动已保存的 SSH、桌面和存储连接。</string>
+    <string name="widget_connections_empty">暂无已保存的连接</string>
+    <string name="widget_connections_filter_action">筛选</string>
+    <string name="widget_config_title">配置连接小组件</string>
+    <string name="widget_config_group_heading">显示连接范围</string>
+    <string name="widget_config_all_connections">全部连接</string>
+    <string name="widget_config_sort_heading">排序方式</string>
+    <string name="widget_config_sort_saved">已保存顺序</string>
+    <string name="widget_config_sort_recent">最近连接优先</string>
+    <string name="widget_config_save">保存</string>
 </resources>

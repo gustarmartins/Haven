@@ -56,6 +56,9 @@ class SettingsViewModel @Inject constructor(
     private val updateChecker: UpdateChecker,
     private val mcpToolCatalog: sh.haven.core.data.agent.McpToolCatalog,
     private val mcpLocalTlsManager: sh.haven.core.security.McpLocalTlsManager,
+    private val tunnelConfigRepository: sh.haven.core.data.repository.TunnelConfigRepository,
+    private val pairedMutinyPeerRepository: sh.haven.core.data.agent.PairedMutinyPeerRepository,
+    private val mutinyPeerClient: sh.haven.core.tunnel.mutiny.MutinyPeerClient,
 ) : ViewModel() {
     // --- Credential storage health + recovery (#579) ---
 
@@ -162,13 +165,70 @@ class SettingsViewModel @Inject constructor(
     val updateCheckEnabled: StateFlow<Boolean> = preferencesRepository.updateCheckEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _updateCheckResult = MutableStateFlow<UpdateChecker.Result?>(null)
-
-    /** Last "check now" outcome, or null if none has been run this session. */
-    val updateCheckResult: StateFlow<UpdateChecker.Result?> = _updateCheckResult.asStateFlow()
+    /**
+     * Most recent update check outcome in this process (shared with launch
+     * check and MCP `check_for_update` via [UpdateChecker.latestResult]).
+     */
+    val updateCheckResult: StateFlow<UpdateChecker.Result?> = updateChecker.latestResult
 
     private val _updateCheckRunning = MutableStateFlow(false)
     val updateCheckRunning: StateFlow<Boolean> = _updateCheckRunning.asStateFlow()
+
+    sealed interface UpdateInstallState {
+        data object Idle : UpdateInstallState
+        data class Downloading(val percent: Int?) : UpdateInstallState
+        data object Installing : UpdateInstallState
+        data class Succeeded(val usedShizuku: Boolean) : UpdateInstallState
+        data class Failed(val message: String) : UpdateInstallState
+    }
+
+    private val _updateInstallState = MutableStateFlow<UpdateInstallState>(UpdateInstallState.Idle)
+    val updateInstallState: StateFlow<UpdateInstallState> = _updateInstallState.asStateFlow()
+
+    fun clearUpdateInstallState() {
+        val current = _updateInstallState.value
+        if (current is UpdateInstallState.Downloading || current is UpdateInstallState.Installing) {
+            return
+        }
+        _updateInstallState.value = UpdateInstallState.Idle
+    }
+
+    fun installAvailableUpdate(available: UpdateChecker.Result.Available) {
+        val current = _updateInstallState.value
+        if (current is UpdateInstallState.Downloading || current is UpdateInstallState.Installing) {
+            return
+        }
+        viewModelScope.launch {
+            _updateInstallState.value = UpdateInstallState.Downloading(null)
+            when (
+                val dl = updateChecker.downloadVerifiedApk(available) { pct ->
+                    _updateInstallState.value = UpdateInstallState.Downloading(pct)
+                }
+            ) {
+                is UpdateChecker.DownloadResult.Failed -> {
+                    _updateInstallState.value = UpdateInstallState.Failed(dl.message)
+                }
+                is UpdateChecker.DownloadResult.Ready -> {
+                    _updateInstallState.value = UpdateInstallState.Installing
+                    runCatching {
+                        sh.haven.core.local.WaylandSocketHelper.installVerifiedApkFile(
+                            appContext,
+                            dl.apkFile,
+                        )
+                    }.fold(
+                        onSuccess = { usedShizuku ->
+                            _updateInstallState.value = UpdateInstallState.Succeeded(usedShizuku)
+                        },
+                        onFailure = { err ->
+                            _updateInstallState.value = UpdateInstallState.Failed(
+                                err.message ?: err.javaClass.simpleName,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
 
     fun setUpdateCheckEnabled(enabled: Boolean) {
         viewModelScope.launch {
@@ -186,7 +246,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _updateCheckRunning.value = true
             try {
-                _updateCheckResult.value = updateChecker.check()
+                updateChecker.check()
             } finally {
                 _updateCheckRunning.value = false
             }
@@ -548,6 +608,9 @@ class SettingsViewModel @Inject constructor(
     val autoShowKeyboardInTerminal: StateFlow<Boolean> = preferencesRepository.autoShowKeyboardInTerminal
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val defaultComposeMode: StateFlow<Boolean> = preferencesRepository.defaultComposeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val hideNavBarInTerminal: StateFlow<Boolean> = preferencesRepository.hideNavBarInTerminal
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -558,6 +621,9 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val rootFilesEnabled: StateFlow<Boolean> = preferencesRepository.rootFilesEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val rootShellInitMountNamespace: StateFlow<Boolean> = preferencesRepository.rootShellInitMountNamespace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val tabVisibility: StateFlow<Map<String, TabVisibility>> = preferencesRepository.tabVisibility
@@ -601,13 +667,111 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.mcpTunnelEndpointProfileId
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    /** Whether the MCP server also binds on the active WireGuard tunnel. */
+    /** Whether the MCP server also binds on an active Haven tunnel. */
     val mcpWireguardEnabled: StateFlow<Boolean> = preferencesRepository.mcpWireguardEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun setMcpWireguardEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setMcpWireguardEnabled(enabled)
+        }
+    }
+
+    /** Live tunnel MCP URL published by [McpServer] when bound (e.g. `http://100.64.0.5:8730/mcp` or `https://10.8.0.6:8730/mcp`). */
+    val mcpTunnelEndpointUrl: StateFlow<String?> = mcpStatusHolder.tunnelEndpointUrl
+
+    /** Standalone tunnels capable of hosting inbound `listenTcp` for MCP. */
+    val inboundCapableTunnels: StateFlow<List<McpTunnelEndpointOption>> =
+        tunnelConfigRepository.observeStandalone()
+            .map { configs ->
+                configs.filter { cfg ->
+                    runCatching {
+                        sh.haven.core.data.db.entities.TunnelConfigType.fromStorage(cfg.type).supportsInboundListenTcp
+                    }.getOrDefault(false)
+                }.map { McpTunnelEndpointOption(it.id, "${it.label} (${it.type})") }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Selected MCP carrier tunnel config id, or null for automatic first-live tunnel. */
+    val mcpWireguardTunnelConfigId: StateFlow<String?> =
+        preferencesRepository.mcpWireguardTunnelConfigId
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setMcpWireguardTunnelConfigId(configId: String?) {
+        viewModelScope.launch {
+            preferencesRepository.setMcpWireguardTunnelConfigId(configId)
+        }
+    }
+
+    val mcpTunnelTlsMode: StateFlow<UserPreferencesRepository.McpTunnelTlsMode> =
+        preferencesRepository.mcpTunnelTlsMode
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                UserPreferencesRepository.McpTunnelTlsMode.AUTO,
+            )
+
+    fun setMcpTunnelTlsMode(mode: UserPreferencesRepository.McpTunnelTlsMode) {
+        viewModelScope.launch {
+            preferencesRepository.setMcpTunnelTlsMode(mode)
+        }
+    }
+
+    val mcpTunnelAllowedPeers: StateFlow<String> =
+        preferencesRepository.mcpTunnelAllowedPeers
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    fun setMcpTunnelAllowedPeers(peers: String) {
+        viewModelScope.launch {
+            preferencesRepository.setMcpTunnelAllowedPeers(peers)
+        }
+    }
+
+    val mcpAllowNewPairings: StateFlow<Boolean> =
+        preferencesRepository.mcpAllowNewPairings
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setMcpAllowNewPairings(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setMcpAllowNewPairings(enabled)
+        }
+    }
+
+    val pairedMutinyPeers: StateFlow<List<sh.haven.core.data.agent.PairedMutinyPeer>> =
+        pairedMutinyPeerRepository.peers
+
+    private val _mutinyPairingInProgress = MutableStateFlow(false)
+    val mutinyPairingInProgress: StateFlow<Boolean> = _mutinyPairingInProgress.asStateFlow()
+
+    fun pairMutinyPeer(
+        label: String,
+        url: String,
+        tunnelConfigId: String?,
+        defaultSshProfileId: String?,
+        preSharedToken: String?,
+        onDone: (Result<sh.haven.core.data.agent.PairedMutinyPeer>) -> Unit,
+    ) {
+        if (_mutinyPairingInProgress.value) return
+        viewModelScope.launch {
+            _mutinyPairingInProgress.value = true
+            val res = runCatching {
+                mutinyPeerClient.pairPeer(
+                    label = label,
+                    url = url,
+                    tunnelConfigId = tunnelConfigId,
+                    defaultSshProfileId = defaultSshProfileId,
+                    preSharedToken = preSharedToken,
+                    clientName = "Haven (${android.os.Build.MODEL ?: "Android"})",
+                )
+            }
+            _mutinyPairingInProgress.value = false
+            onDone(res)
+        }
+    }
+
+    fun revokeMutinyPeer(idOrLabel: String) {
+        viewModelScope.launch {
+            pairedMutinyPeerRepository.remove(idOrLabel)
         }
     }
 
@@ -760,6 +924,20 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.setDesktopTwoFingerTapAction(action.storageValue) }
     }
 
+    val desktopScrollSpeed: StateFlow<Float> = preferencesRepository.desktopScrollSpeed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1f)
+
+    fun setDesktopScrollSpeed(value: Float) {
+        viewModelScope.launch { preferencesRepository.setDesktopScrollSpeed(value) }
+    }
+
+    val desktopScrollInertia: StateFlow<Boolean> = preferencesRepository.desktopScrollInertia
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setDesktopScrollInertia(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setDesktopScrollInertia(enabled) }
+    }
+
     val desktopThreeFingerTapAction: StateFlow<sh.haven.core.ui.DesktopGestureAction> =
         preferencesRepository.desktopThreeFingerTapAction
             .map { sh.haven.core.ui.DesktopGestureAction.fromStorage(it, sh.haven.core.ui.DesktopGestureAction.NONE) }
@@ -894,6 +1072,11 @@ class SettingsViewModel @Inject constructor(
                 UserPreferencesRepository.SessionManager.NONE,
             )
 
+    /** Global default address family for new SSH connections (#855). */
+    val defaultAddressFamily: StateFlow<String> =
+        preferencesRepository.defaultAddressFamily
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "AUTO")
+
     val lockTimeout: StateFlow<UserPreferencesRepository.LockTimeout> =
         preferencesRepository.lockTimeout
             .stateIn(
@@ -988,6 +1171,13 @@ class SettingsViewModel @Inject constructor(
             false,
         )
 
+    val toolbarHapticFeedback: StateFlow<Boolean> = preferencesRepository.toolbarHapticFeedback
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            true,
+        )
+
     val editModeControlsPlacement: StateFlow<EditModeControlsPlacement> =
         preferencesRepository.editModeControlsPlacement
             .stateIn(
@@ -1011,6 +1201,15 @@ class SettingsViewModel @Inject constructor(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5000),
                 UserPreferencesRepository.TerminalInlineImages.ASK,
+            )
+
+    /** Shortcut-toolbar visibility policy for terminal sessions (#870). */
+    val terminalShortcutToolbar: StateFlow<UserPreferencesRepository.TerminalShortcutToolbar> =
+        preferencesRepository.terminalShortcutToolbar
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                UserPreferencesRepository.TerminalShortcutToolbar.SHOW,
             )
 
     val toolbarMinButtonWidth: StateFlow<Int> = preferencesRepository.toolbarMinButtonWidth
@@ -1090,6 +1289,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setDefaultComposeMode(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setDefaultComposeMode(enabled)
+        }
+    }
+
     fun setHideNavBarInTerminal(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setHideNavBarInTerminal(enabled)
@@ -1111,6 +1316,12 @@ class SettingsViewModel @Inject constructor(
     fun setRootFilesEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setRootFilesEnabled(enabled)
+        }
+    }
+
+    fun setRootShellInitMountNamespace(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setRootShellInitMountNamespace(enabled)
         }
     }
 
@@ -1354,6 +1565,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setDefaultAddressFamily(family: String) {
+        viewModelScope.launch {
+            preferencesRepository.setDefaultAddressFamily(family)
+        }
+    }
+
     fun setTerminalColorScheme(scheme: UserPreferencesRepository.TerminalColorScheme) {
         viewModelScope.launch {
             preferencesRepository.setTerminalColorScheme(scheme)
@@ -1435,6 +1652,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setToolbarHapticFeedback(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setToolbarHapticFeedback(enabled)
+        }
+    }
+
     fun setEditModeControlsPlacement(placement: EditModeControlsPlacement) {
         viewModelScope.launch {
             preferencesRepository.setEditModeControlsPlacement(placement)
@@ -1450,6 +1673,12 @@ class SettingsViewModel @Inject constructor(
     fun setTerminalInlineImages(mode: UserPreferencesRepository.TerminalInlineImages) {
         viewModelScope.launch {
             preferencesRepository.setTerminalInlineImages(mode)
+        }
+    }
+
+    fun setTerminalShortcutToolbar(mode: UserPreferencesRepository.TerminalShortcutToolbar) {
+        viewModelScope.launch {
+            preferencesRepository.setTerminalShortcutToolbar(mode)
         }
     }
 
@@ -1514,6 +1743,24 @@ class SettingsViewModel @Inject constructor(
     fun setSudoPromptDetectionEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setSudoPromptDetectionEnabled(enabled)
+        }
+    }
+
+    val sshRefuseRsa: StateFlow<Boolean> = preferencesRepository.sshRefuseRsa
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setSshRefuseRsa(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSshRefuseRsa(enabled)
+        }
+    }
+
+    val sshRequirePqKex: StateFlow<Boolean> = preferencesRepository.sshRequirePqKex
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setSshRequirePqKex(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSshRequirePqKex(enabled)
         }
     }
 

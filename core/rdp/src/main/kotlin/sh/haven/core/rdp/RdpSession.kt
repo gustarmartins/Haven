@@ -3,10 +3,12 @@ package sh.haven.core.rdp
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.Log
+import sh.haven.rdp.ClipboardCallback
 import sh.haven.rdp.FrameCallback
 import sh.haven.rdp.FrameData
 import sh.haven.rdp.MouseButton
 import sh.haven.rdp.PointerCallback
+import sh.haven.rdp.RdpAudioMode
 import sh.haven.rdp.RdpClient
 import sh.haven.rdp.RdpConfig
 import sh.haven.rdp.RdpException
@@ -89,6 +91,76 @@ class RdpSession(
      * locale via [keyboardLayoutKlid].
      */
     private val keyboardLayout: String? = null,
+    /**
+     * #890: negotiate the `cliprdr` static virtual channel (MS-RDPECLIP) for
+     * two-way text clipboard sync. Defaults to true until per-profile toggles
+     * land.
+     */
+    private val enableClipboard: Boolean = true,
+    /**
+     * #890: remote audio playback routing (`PLAY_ON_DEVICE`, `PLAY_ON_SERVER`,
+     * or `DISABLED`). Defaults to `PLAY_ON_DEVICE` so Windows/Linux RDP audio
+     * plays on the Android device unless configured otherwise on the profile.
+     */
+    private val audioMode: RdpSoundMode = RdpSoundMode.PLAY_ON_DEVICE,
+    /**
+     * #890: optional SAF folder redirection backend (`MS-RDPEFS` over `rdpdr`).
+     * Null keeps drive redirection disabled unless explicitly configured on the
+     * connection profile. Owned and closed by this [RdpSession].
+     */
+    private val sharedDriveBackend: RdpSafDriveBackend? = null,
+    /**
+     * #890: negotiate the `Microsoft::Windows::RDS::Location` dynamic channel
+     * (`MS-RDPEL`) for forwarding GNSS/network location fixes. Off by default.
+     */
+    private val enableLocation: Boolean = false,
+    /**
+     * #890: optional Android GNSS/network location forwarder feeding [sendLocation]
+     * when [enableLocation] is active. Owned and closed by this [RdpSession].
+     */
+    private val locationForwarderFactory: ((RdpSession) -> RdpLocationForwarder)? = null,
+    /**
+     * #890: negotiate `RDCamera_Device_Enumerator` (`MS-RDPECAM`) for
+     * redirecting device cameras to the remote session. Off by default.
+     */
+    private val enableCamera: Boolean = false,
+    /**
+     * #890: optional Android Camera2 backend serving `MS-RDPECAM` when
+     * [enableCamera] is active. Owned and closed by this [RdpSession].
+     */
+    private val cameraBackendFactory: ((RdpSession) -> RdpCameraBackend)? = null,
+    /**
+     * #890: negotiate `AUDIO_INPUT` (`MS-RDPEAI`) for redirecting device
+     * microphone audio to the remote session. Off by default.
+     */
+    private val enableMicrophone: Boolean = false,
+    /**
+     * #890: optional Android `AudioRecord` backend serving `MS-RDPEAI` when
+     * [enableMicrophone] is active. Owned and closed by this [RdpSession].
+     */
+    private val microphoneBackendFactory: ((RdpSession) -> RdpMicrophoneBackend)? = null,
+    /**
+     * #920: enable Kerberos authentication inside CredSSP / NLA (SPNEGO).
+     * Requires [useNla] and a hostname/FQDN in [certHost] so `TERMSRV/<host>`
+     * can be constructed.
+     */
+    private val useKerberos: Boolean = false,
+    /**
+     * #920: optional manual KDC endpoint (`host`, `host:port`, `tcp://host:88`).
+     * When blank and [useKerberos] is true, [kdcResolver] resolves
+     * `_kerberos._tcp.<realm>` via DNS SRV.
+     */
+    private val kdcUrl: String? = null,
+    /**
+     * #920: resolver used to obtain the KDC URL when [useKerberos] is enabled.
+     * Defaults to [AndroidKdcResolver.resolve] without a Context (manual KDC
+     * only); callers with an Android `Context` pass a lambda capturing it so
+     * `_kerberos._tcp.<realm>` DNS SRV lookup works on the active VPN network.
+     */
+    private val kdcResolver: (explicitKdcUrl: String?, username: String, domain: String, useSocksProxy: Boolean) -> KdcResolutionResult =
+        { explicit, user, dom, viaSocks ->
+            AndroidKdcResolver.resolve(null, explicit, user, dom, viaSocks)
+        },
 ) : Closeable {
 
     @Volatile
@@ -109,6 +181,14 @@ class RdpSession(
     private var fbHeight: Int = 0
     // #425: MediaCodec H.264 decoder, created only when AVC is enabled.
     private var avcDecoder: Avc420MediaCodecDecoder? = null
+    // #890: non-blocking AudioTrack sink, created when audioMode == PLAY_ON_DEVICE.
+    private var audioPlayer: RdpAudioPlayer? = null
+    // #890: GNSS/network location forwarder, created when enableLocation is true.
+    private var locationForwarder: RdpLocationForwarder? = null
+    // #890: Camera2 MS-RDPECAM backend, created when enableCamera is true.
+    private var cameraBackend: RdpCameraBackend? = null
+    // #890: AudioRecord MS-RDPEAI backend, created when enableMicrophone is true.
+    private var microphoneBackend: RdpMicrophoneBackend? = null
     private val startTime = System.currentTimeMillis()
 
     private fun log(level: String, msg: String) {
@@ -157,6 +237,13 @@ class RdpSession(
     /** Last non-null cursor shape, re-emitted on PointerDefault. */
     private var lastCursor: Triple<Bitmap, Int, Int>? = null
 
+    /**
+     * Called when the server pushes text onto the remote clipboard via
+     * MS-RDPECLIP (#890). The caller gates local clipboard writes on the user's
+     * clipboard-sync preference (security-review #15).
+     */
+    var onRemoteClipboard: ((String) -> Unit)? = null
+
     /** Called when an error occurs. */
     var onError: ((Exception) -> Unit)? = null
 
@@ -201,6 +288,34 @@ class RdpSession(
             // fields, or Windows authenticates the transport and then shows the
             // lock screen. Splitting only — a bare UPN is left alone.
             val logon = qualifyRdpLogon(username, domain)
+            val effectiveKerberos = useKerberos && useNla
+            val resolvedKdcUrl: String? = if (effectiveKerberos) {
+                when (
+                    val res = kdcResolver(
+                        kdcUrl,
+                        logon.username,
+                        logon.domain,
+                        socksProxy != null,
+                    )
+                ) {
+                    is KdcResolutionResult.Resolved -> {
+                        // #477: log only resolution shape, never raw KDC hostname/IP.
+                        val scheme = res.kdcUrl.substringBefore("://", "tcp")
+                        log(
+                            "D",
+                            "Kerberos KDC resolved: source=${res.source} scheme=$scheme records=${res.recordCount}",
+                        )
+                        res.kdcUrl
+                    }
+                    is KdcResolutionResult.Failed -> {
+                        log("E", "Kerberos KDC resolution failed: ${res.reason}")
+                        onError?.invoke(IllegalStateException(res.reason))
+                        return
+                    }
+                }
+            } else {
+                null
+            }
             val config = RdpConfig(
                 username = logon.username,
                 password = password,
@@ -224,6 +339,19 @@ class RdpSession(
                 // (or the device locale's layout when unset) for servers that
                 // honour the Client Core Data announcement.
                 keyboardLayout = keyboardLayoutKlidForTag(keyboardLayout),
+                enableClipboard = enableClipboard,
+                audioMode = when (audioMode) {
+                    RdpSoundMode.PLAY_ON_DEVICE -> RdpAudioMode.PLAY_ON_DEVICE
+                    RdpSoundMode.PLAY_ON_SERVER -> RdpAudioMode.PLAY_ON_SERVER
+                    RdpSoundMode.DISABLED -> RdpAudioMode.DISABLED
+                },
+                sharedFolderName = sharedDriveBackend?.shareName,
+                enableLocation = enableLocation,
+                enableCamera = enableCamera,
+                enableMicrophone = enableMicrophone,
+                useKerberos = effectiveKerberos,
+                kdcUrl = resolvedKdcUrl,
+                serverName = certHost.takeIf { it.isNotBlank() },
             )
 
             // #477: record which settings this session actually ran with. Two
@@ -235,7 +363,11 @@ class RdpSession(
                 "D",
                 "RDP settings: avc420=${config.avcEnabled} progressiveUpgrade=" +
                     "${config.progressiveUpgrade} colorDepth=$colorDepth nla=$useNla " +
-                    "klid=0x${config.keyboardLayout.toString(16)}",
+                    "kerberos=$effectiveKerberos klid=0x${config.keyboardLayout.toString(16)} " +
+                    "clipboard=${config.enableClipboard} audio=${config.audioMode} " +
+                    "sharedDrive=${sharedDriveBackend != null} " +
+                    "location=${config.enableLocation} camera=${config.enableCamera} " +
+                    "mic=${config.enableMicrophone}",
             )
 
             val c = RdpClient(config)
@@ -364,6 +496,45 @@ class RdpSession(
                     onCursorPosition?.invoke(x.toInt(), y.toInt())
                 }
             })
+
+            if (enableClipboard) {
+                c.setClipboardCallback(object : ClipboardCallback {
+                    override fun onRemoteClipboard(text: String) {
+                        if (closed || text.isEmpty()) return
+                        // Length only — never log clipboard contents (#518).
+                        log("D", "Remote clipboard received: ${text.length} chars")
+                        onRemoteClipboard?.invoke(text)
+                    }
+                })
+            }
+
+            if (audioMode == RdpSoundMode.PLAY_ON_DEVICE) {
+                val player = RdpAudioPlayer(sessionId = sessionId, log = ::log)
+                audioPlayer = player
+                c.setAudioCallback(player)
+            }
+
+            if (sharedDriveBackend != null) {
+                c.setDriveCallback(sharedDriveBackend)
+            }
+
+            if (enableLocation && locationForwarderFactory != null) {
+                val forwarder = locationForwarderFactory.invoke(this)
+                locationForwarder = forwarder
+                forwarder.startIfPermitted()
+            }
+
+            if (enableCamera && cameraBackendFactory != null) {
+                val cam = cameraBackendFactory.invoke(this)
+                cameraBackend = cam
+                c.setCameraCallback(cam)
+            }
+
+            if (enableMicrophone && microphoneBackendFactory != null) {
+                val mic = microphoneBackendFactory.invoke(this)
+                microphoneBackend = mic
+                c.setMicrophoneCallback(mic)
+            }
 
             log("D", "Connecting to ${redactHost(host, port)} (worker thread will handle handshake, socks=${socksProxy != null})")
             c.connect(host, port.toUShort(), socksProxy)
@@ -562,6 +733,42 @@ class RdpSession(
         client?.sendClipboardText(text)
     }
 
+    fun sendLocation(latitude: Double, longitude: Double, altitudeMeters: Int) {
+        if (closed || !enableLocation) return
+        client?.sendLocation(latitude, longitude, altitudeMeters)
+    }
+
+    /** Retry starting GNSS/network location updates after runtime permission is granted. */
+    fun ensureLocationForwarding(): Boolean {
+        if (closed || !enableLocation) return false
+        return locationForwarder?.startIfPermitted() == true
+    }
+
+    fun hasCameraPermission(): Boolean {
+        if (closed || !enableCamera) return true
+        return cameraBackend?.hasCameraPermission() == true
+    }
+
+    fun hasPendingCameraRequest(cameraId: String): Boolean {
+        if (closed || !enableCamera) return false
+        return client?.hasPendingCameraRequest(cameraId) == true
+    }
+
+    fun pushCameraSample(cameraId: String, sample: ByteArray): Boolean {
+        if (closed || !enableCamera) return false
+        return client?.pushCameraSample(cameraId, sample) == true
+    }
+
+    fun hasMicrophonePermission(): Boolean {
+        if (closed || !enableMicrophone) return true
+        return microphoneBackend?.hasMicrophonePermission() == true
+    }
+
+    fun pushMicrophonePcm(pcmS16Le: ByteArray): Boolean {
+        if (closed || !enableMicrophone) return false
+        return client?.pushMicrophonePcm(pcmS16Le) == true
+    }
+
     fun sendTouchFrame(points: List<RdpTouchContactSample>) {
         if (closed || points.isEmpty()) return
         val nativePoints = points.map { pt ->
@@ -642,6 +849,35 @@ class RdpSession(
             log("E", "Error releasing AVC decoder: ${e.message}")
         }
         avcDecoder = null
+        try {
+            audioPlayer?.close()
+        } catch (e: Exception) {
+            log("E", "Error releasing RDP audio player: ${e.message}")
+        }
+        audioPlayer = null
+        try {
+            sharedDriveBackend?.close()
+        } catch (e: Exception) {
+            log("E", "Error releasing RDP shared drive: ${e.message}")
+        }
+        try {
+            locationForwarder?.close()
+        } catch (e: Exception) {
+            log("E", "Error releasing RDP location forwarder: ${e.message}")
+        }
+        locationForwarder = null
+        try {
+            cameraBackend?.close()
+        } catch (e: Exception) {
+            log("E", "Error releasing RDP camera backend: ${e.message}")
+        }
+        cameraBackend = null
+        try {
+            microphoneBackend?.close()
+        } catch (e: Exception) {
+            log("E", "Error releasing RDP microphone backend: ${e.message}")
+        }
+        microphoneBackend = null
         synchronized(this) {
             // #425: never recycle a bitmap the Compose viewer may still be
             // drawing (see onResize) — drop the ref and let GC reclaim it.

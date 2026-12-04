@@ -50,6 +50,13 @@
 
     <!-- Terminal section -->
     <string name="settings_session_persistence_title">Persistência de sessão</string>
+    <string name="settings_default_address_family_title">Família de endereços padrão</string>
+    <string name="settings_default_address_family_subtitle">Para novas conexões SSH</string>
+    <string name="settings_address_family_auto">Auto</string>
+    <string name="settings_address_family_ipv4_only">Somente IPv4</string>
+    <string name="settings_address_family_ipv6_only">Somente IPv6</string>
+    <string name="settings_address_family_ipv6_preferred">IPv6 preferido</string>
+    <string name="settings_address_family_ipv4_preferred">IPv4 preferido</string>
     <string name="settings_session_persistence_none">Nenhuma</string>
     <string name="settings_font_size_title">Tamanho da fonte do terminal</string>
     <string name="settings_font_size_subtitle">%1$dsp</string>
@@ -274,6 +281,8 @@
     <string name="settings_toolbar_key_scale">Escala de teclas: %1$d%%</string>
     <string name="settings_toolbar_uniform_grid">Grade uniforme de teclas</string>
     <string name="settings_toolbar_uniform_grid_desc">Cada tecla ocupa uma célula de largura igual, no estilo Termux; rótulos longos quebram linha. Sem rolagem lateral.</string>
+    <string name="settings_toolbar_haptic_feedback">Resposta tátil</string>
+    <string name="settings_toolbar_haptic_feedback_desc">Vibração sutil ao tocar nas teclas da barra de ferramentas. Respeita a configuração tátil do sistema.</string>
     <string name="settings_terminal_font_title">Fonte do terminal</string>
     <string name="settings_terminal_font_default_label">Hack Nerd Font Mono (padrão)</string>
     <string name="settings_terminal_font_custom_fmt">Personalizada: %1$s</string>
@@ -296,7 +305,7 @@
     <string name="settings_keyboard_mode_subtitle_custom">Custom — flags EditorInfo escolhidas pelo usuário</string>
     <string name="settings_keyboard_mode_subtitle_secure">Secure — padrão, suprime autocorreção</string>
     <string name="settings_keyboard_mode_secure_label">Secure (padrão)</string>
-    <string name="settings_keyboard_mode_secure_desc">Teclado virtual real com flags de privacidade: microfone do Gboard, autocorreção, digitação por deslizamento e assistência de escrita suprimidos. Ideal para senhas; funciona com teclados Bluetooth também.</string>
+    <string name="settings_keyboard_mode_secure_desc">Teclado virtual real com flags de privacidade: microfone do Gboard, autocorreção, digitação por deslizamento e assistência de escrita suprimidos. Ideal para senhas; funciona com teclados Bluetooth também. A composição chinês/japonês/coreano está desativada neste modo. Para entrada CJK, use o botão 中 (compor) da barra de ferramentas ou o modo Padrão.</string>
     <string name="settings_keyboard_mode_standard_label">Standard</string>
     <string name="settings_keyboard_mode_standard_desc">Recursos completos do Gboard — entrada de voz, deslizamento, autocorreção, previsão de palavras. Use se o teclado virtual não funcionar no modo Secure ou se quiser autocorreção.</string>
     <string name="settings_keyboard_mode_raw_label">Raw — apenas Bluetooth/USB</string>
@@ -308,6 +317,8 @@
     <string name="settings_ctrl_shift_v_subtitle">Ctrl+Shift+V no teclado físico cola da área de transferência do Android. Desativado encaminha as teclas para o shell remoto.</string>
     <string name="settings_auto_show_keyboard_title">Mostrar o teclado ao abrir um terminal</string>
     <string name="settings_auto_show_keyboard_subtitle">O teclado virtual aparece automaticamente ao abrir ou mudar para uma sessão de terminal. Desative para mantê-lo oculto em sessões somente leitura; a tecla de teclado da barra de ferramentas e um toque duplo ainda o exibem</string>
+    <string name="settings_default_compose_mode_title">Modo de composição CJK por padrão</string>
+    <string name="settings_default_compose_mode_subtitle">Inicia novas sessões de terminal no modo de composição (中) para que a entrada chinês/japonês/coreano funcione sem alternar 中 a cada sessão. A tecla 中 da barra de ferramentas ainda o desativa por sessão</string>
 
     <!-- Navigation Tabs dialog -->
 
@@ -343,9 +354,9 @@
     <string name="settings_reverse_tunnel_subtitle_set">Tunelado para \"%1$s\" — sobrevive a mudanças de Wi-Fi e reinicializações do app</string>
     <string name="settings_reverse_tunnel_subtitle_unset">Não configurado — endpoint acessível somente no dispositivo</string>
     <string name="settings_reverse_tunnel_none">Nenhum (somente no dispositivo)</string>
-    <string name="settings_mcp_wireguard_title">Expor no túnel WireGuard</string>
-    <string name="settings_mcp_wireguard_subtitle_on">Ativado — também acessível em &lt;wg-ip&gt;:8730 no túnel WireGuard ativo</string>
-    <string name="settings_mcp_wireguard_subtitle_off">Desativado — ative para acessar o endpoint por um túnel WireGuard ativo</string>
+    <string name="settings_mcp_wireguard_title">Expor no túnel do Haven</string>
+    <string name="settings_mcp_wireguard_subtitle_on">Ativado — acessível pelo túnel WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN ou AnyConnect selecionado</string>
+    <string name="settings_mcp_wireguard_subtitle_off">Desativado — ative para servir MCP em um túnel do Haven</string>
     <string name="settings_mcp_lan_title">Expor no Wi-Fi/LAN</string>
     <string name="settings_mcp_lan_subtitle_on">Ativado — também acessível em &lt;device-lan-ip&gt;:8730 na rede local</string>
     <string name="settings_mcp_lan_subtitle_off">Desativado — ative para acesso direto de um dispositivo no mesmo Wi-Fi/LAN</string>
@@ -505,6 +516,11 @@
     </plurals>
     <string name="settings_hide_nav_bar_in_terminal_title">Ocultar a barra de abas do app no terminal</string>
     <string name="settings_hide_nav_bar_in_terminal_subtitle">Oculta a barra de abas inferior do Haven na tela do terminal. As barras de status e navegação do Android continuam visíveis.</string>
+    <string name="settings_shortcut_toolbar_title">Barra de atalhos</string>
+    <string name="settings_shortcut_toolbar_subtitle">Linhas de teclas extras abaixo do terminal. Auto oculta-as enquanto um teclado físico estiver conectado.</string>
+    <string name="settings_shortcut_toolbar_show">Mostrar sempre</string>
+    <string name="settings_shortcut_toolbar_auto">Auto</string>
+    <string name="settings_shortcut_toolbar_hide">Ocultar sempre</string>
     <string name="settings_credential_keystore_broken_title">Armazenamento de credenciais indisponível</string>
     <string name="settings_credential_keystore_broken_subtitle">O armazenamento de chaves deste dispositivo perdeu a chave de credenciais do Haven. As senhas salvas não podem ser lidas e novas não podem ser salvas. Toque para reparar.</string>
     <string name="settings_credential_reset_title">Reparar o armazenamento de credenciais?</string>
@@ -564,6 +580,8 @@ Cada chave privada já armazenada no Haven precisará ser importada ou gerada no
     <string name="settings_sudo_prompt_detection_subtitle">Oferecer preenchimento biométrico em solicitações [sudo] e doas. As senhas permanecem criptografadas no Android Keystore neste dispositivo, exigem desbloqueio biométrico a cada uso e nunca são expostas às ferramentas de IA/MCP.</string>
     <string name="settings_root_files_title">Navegador de arquivos Root (/)</string>
     <string name="settings_root_files_subtitle">Mostrar uma aba Root (/) em Arquivos que solicita su apenas ao ser aberta. Desativado por padrão e isolado das ferramentas MCP.</string>
+    <string name="settings_root_shell_init_mnt_ns_title">Shell root: usar namespace de montagem do init</string>
+    <string name="settings_root_shell_init_mnt_ns_subtitle">Entra no namespace de montagem do Android init (PID 1) via nsenter -t 1 -m nas sessões root do Android Shell. Desativado por padrão; faz fallback se indisponível ou negado.</string>
 
     <!-- Offline user guide (#833) -->
     <string name="settings_user_guide_title">Guia do utilizador</string>
@@ -599,4 +617,48 @@ Cada chave privada já armazenada no Haven precisará ser importada ou gerada no
     <string name="settings_mcp_https_p12_imported_toast">Certificado HTTPS personalizado importado</string>
     <string name="settings_mcp_https_p12_import_failed_toast">Não foi possível importar o pacote PKCS#12: %1$s</string>
     <string name="settings_mcp_https_p12_cleared_toast">Revertido para a CA raiz gerada automaticamente</string>
+    <string name="settings_update_view_changelog_subtitle">Toque para ler as notas de lançamento ou abrir a página da versão</string>
+    <string name="settings_update_changelog_dialog_title">Novidades na %1$s</string>
+    <string name="settings_update_changelog_empty">Nenhuma nota de lançamento foi incluída nesta compilação.</string>
+    <string name="settings_update_open_github_release">Abrir página da versão</string>
+    <string name="settings_update_fdroid_subtitle">Instalado pelo F-Droid — toque para abrir o Haven no F-Droid</string>
+    <string name="settings_about_rolling_release">O Haven publica versões contínuas à medida que as correções ficam prontas; consulte as notas de lançamento antes de atualizar.</string>
+    <string name="settings_update_download_install">Transferir e instalar</string>
+    <string name="settings_update_downloading_pct">A transferir e verificar… %1$d%%</string>
+    <string name="settings_update_downloading">A transferir e verificar…</string>
+    <string name="settings_update_installed_shizuku">Atualização instalada via Shizuku. Reinicie o Haven para concluir.</string>
+    <string name="settings_update_installer_opened">APK verificado entregue ao instalador do sistema.</string>
+    <string name="settings_update_install_failed">Falha na atualização: %1$s</string>
+    <string name="settings_mcp_tunnel_url_title">Copiar URL MCP do túnel</string>
+    <string name="settings_mcp_tunnel_carrier_title">Túnel de transporte</string>
+    <string name="settings_mcp_tunnel_carrier_auto">Automático (primeiro túnel ativo)</string>
+    <string name="settings_mcp_tunnel_tls_title">Modo TLS do túnel</string>
+    <string name="settings_mcp_tunnel_tls_auto">Automático (HTTP em redes E2E, HTTPS em OpenVPN/AnyConnect)</string>
+    <string name="settings_mcp_tunnel_tls_always">Sempre exigir HTTPS (TLS)</string>
+    <string name="settings_mcp_tunnel_allowlist_title">IPs / CIDRs permitidos no túnel</string>
+    <string name="settings_mcp_tunnel_allowlist_any">Qualquer par no túnel vinculado</string>
+    <string name="settings_mcp_tunnel_allowlist_hint">Endereços IPv4/IPv6 ou prefixos CIDR separados por vírgula (em branco permite qualquer par).</string>
+    <string name="settings_mcp_allow_pairings_title">Permitir novos pareamentos MCP</string>
+    <string name="settings_mcp_allow_pairings_on">Desbloqueado — novos clientes pedem aprovação no dispositivo</string>
+    <string name="settings_mcp_allow_pairings_off">Bloqueado — novos pedidos são recusados; tokens já pareados continuam ativos</string>
+    <string name="settings_mutiny_pair_title">Parear desktop Mutiny</string>
+    <string name="settings_mutiny_pair_subtitle">Conectar ao Mutiny no desktop por túnel Haven ou encaminhamento SSH</string>
+    <string name="settings_mutiny_pairing_wait">Aguardando aprovação no desktop Mutiny…</string>
+    <string name="settings_mutiny_revoke">Revogar par Mutiny</string>
+    <string name="settings_mutiny_field_label">Nome do par</string>
+    <string name="settings_mutiny_field_url">URL HTTP MCP do Mutiny</string>
+    <string name="settings_mutiny_direct_loopback">Loopback direto / IP overlay (sem túnel)</string>
+    <string name="settings_mutiny_field_token">Token pré-compartilhado (opcional — vazio para aprovar na tela)</string>
+    <string name="settings_mutiny_pair_action">Parear</string>
+    <string name="settings_mutiny_paired_toast">Pareado com Mutiny (%1$s)</string>
+    <string name="settings_ssh_refuse_rsa_title">Recusar algoritmos SSH RSA por padrão</string>
+    <string name="settings_ssh_refuse_rsa_subtitle">Bloqueia chaves de host e autenticação RSA em perfis SSH, salvo substituição por conexão</string>
+    <string name="settings_ssh_require_pq_kex_title">Exigir KEX SSH pós-quântico por padrão</string>
+    <string name="settings_ssh_require_pq_kex_subtitle">Exige mlkem768x25519 ou sntrup761x25519 em perfis SSH, salvo substituição por conexão</string>
+    <string name="settings_desktop_scroll_speed_title">Velocidade de rolagem com dois dedos na área de trabalho</string>
+    <string name="settings_desktop_scroll_speed_subtitle">%1$.2f× — quanto a rolagem com dois dedos move a página remota</string>
+    <string name="settings_desktop_scroll_speed_value">%1$.2f×</string>
+    <string name="settings_desktop_scroll_speed_hint">Valores maiores rolam mais a cada gesto. Aplica-se quando o modo de dois dedos da barra da área de trabalho está em rolagem.</string>
+    <string name="settings_desktop_scroll_inertia_title">Inércia da rolagem na área de trabalho</string>
+    <string name="settings_desktop_scroll_inertia_subtitle">Um gesto rápido com dois dedos continua rolando o remoto e desacelera até parar, como o trackpad de um notebook</string>
 </resources>

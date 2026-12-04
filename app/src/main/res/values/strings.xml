@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mekki Haven</string>
+    <string name="app_name">Haven (Mekki)</string>
 
     <!-- Navigation labels live in :core:ui strings.xml so all locales
          share one source. The previous `nav_connections = "Connections"`
@@ -248,10 +248,10 @@
     <string name="app_desktop_delete_distro_confirm_title">Delete %1$s?</string>
     <string name="app_desktop_delete_distro_confirm_body">This erases the rootfs and reclaims its disk space. Packages you installed and files in this distro are lost. It re-provisions the next time you open it.</string>
     <string name="app_desktop_add_distro">+ %1$s  (~%2$d MB)</string>
-    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s — emulated, slower  (~%3$d MB)</string>
+    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s (emulated: slower, higher battery use, ~%3$d MB)</string>
     <string name="app_desktop_add_distro_confirm_title">Download %1$s?</string>
     <string name="app_desktop_add_distro_confirm_body">This downloads and extracts the rootfs, about %1$d MB. It can take a while on a slow connection.</string>
-    <string name="app_desktop_add_foreign_distro_confirm_body">This downloads and extracts the %1$s rootfs for emulated use, about %2$d MB. It can take a while on a slow connection.</string>
+    <string name="app_desktop_add_foreign_distro_confirm_body">This downloads and extracts the %1$s rootfs for QEMU emulation, about %2$d MB. Emulated distros run slower and use more CPU and battery than native distros. It can take a while on a slow connection.</string>
     <string name="app_desktop_usb_drive_picker_title">Open which USB drive?</string>
     <string name="app_desktop_usb_route_title">Open %1$s how?</string>
     <string name="app_desktop_usb_route_body">Android mounted this drive as “%1$s”. Browse it directly (fast), or open it in a small Linux VM — slower to start, but it reads filesystems Android can\'t, like ext4/GPT partitions and LUKS.</string>
@@ -317,6 +317,10 @@
     <string name="app_agent_allow_for_minutes">Allow for %1$dm</string>
     <string name="app_agent_pair">Pair</string>
     <string name="app_agent_block_client">Block</string>
+    <string name="app_agent_egress_title">Allow internet egress?</string>
+    <string name="app_agent_egress_scheme">Scheme: %1$s</string>
+    <string name="app_agent_egress_allow_once">Allow once</string>
+    <string name="app_agent_egress_allow_session">Allow session</string>
 
     <!-- Agent presentation sheet -->
     <string name="app_present_app_missing_details">App window is missing its connection details.</string>
@@ -444,4 +448,24 @@
     <string name="app_desktop_engine_description">Engine for native arm64 shells and desktops. Automatically falls back to PRoot when QEMU emulation, low-port remapping, or direct-traffic blocking is active.</string>
     <string name="app_desktop_engine_proot">PRoot (default)</string>
     <string name="app_desktop_engine_chroot_ng">chroot-ng (seccomp, arm64)</string>
+    <string name="app_recipe_import_button">Import recipe…</string>
+    <string name="app_recipe_import_title">Import guest recipe</string>
+    <string name="app_recipe_import_description">Load a recipe manifest from an HTTPS URL or JSON file. Review the generated guest shell commands before adding.</string>
+    <string name="app_recipe_import_url_label">Manifest HTTPS URL (optional)</string>
+    <string name="app_recipe_import_sha256_label">Expected SHA-256 (optional, 64 hex)</string>
+    <string name="app_recipe_import_json_label">Or paste recipe JSON</string>
+    <string name="app_recipe_import_load_file">Load .json file</string>
+    <string name="app_recipe_import_review">Review scripts</string>
+    <string name="app_recipe_import_confirm">Add recipes</string>
+    <string name="widget_connections_title">Haven</string>
+    <string name="widget_connections_description">Quickly launch saved SSH, desktop, and storage connections.</string>
+    <string name="widget_connections_empty">No saved connections</string>
+    <string name="widget_connections_filter_action">Filter</string>
+    <string name="widget_config_title">Configure connections widget</string>
+    <string name="widget_config_group_heading">Show connections from</string>
+    <string name="widget_config_all_connections">All connections</string>
+    <string name="widget_config_sort_heading">Sort order</string>
+    <string name="widget_config_sort_saved">Saved order</string>
+    <string name="widget_config_sort_recent">Recently connected first</string>
+    <string name="widget_config_save">Save</string>
 </resources>

@@ -34,10 +34,10 @@
     <!-- Connections screen -->
     <string name="connections_title">সংযোগ</string>
     <string name="connections_add">সংযোগ যোগ করুন</string>
-    <string name="connections_quick_connect_placeholder">user@host বা host:port</string>
+    <string name="connections_filter_or_connect_placeholder">ফিল্টার, বা user@host</string>
     <string name="connections_quick_connect_button">সংযোগ</string>
     <string name="connections_quick_connect_error">ফরম্যাট: user@host বা user@host:port ব্যবহার করুন</string>
-    <string name="connections_filter_placeholder">সংযোগ ফিল্টার করুন\u2026</string>
+    <string name="connections_connect_directly">%1$s-এ সংযোগ করুন</string>
     <string name="connections_filter_clear">ফিল্টার মুছুন</string>
     <string name="connections_reorder">পুনর্বিন্যাস</string>
 
@@ -223,6 +223,7 @@
     <string name="connections_action_tunnels">টানেল</string>
     <string name="connections_action_reauthenticate">পুনরায় প্রমাণীকরণ</string>
     <string name="connections_action_cancel_oauth">OAuth বাতিল করুন</string>
+    <string name="connections_storage_connect_timeout">স্টোরেজ সংযোগের সময়সীমা শেষ — সেটিংস → সংযোগ লগ দেখুন</string>
 
     <string name="connections_hostkey_verify_hint">বিশ্বাস করার আগে যাচাই করুন এই ফিঙ্গারপ্রিন্ট সার্ভারের কী-এর সঙ্গে মেলে।</string>
     <string name="connections_hostkey_changed_title">হোস্ট কী পরিবর্তিত</string>
@@ -335,6 +336,8 @@
     <string name="connection_address_family_auto">স্বয়ংক্রিয়</string>
     <string name="connection_address_family_ipv4_only">শুধু IPv4</string>
     <string name="connection_address_family_ipv6_only">শুধু IPv6</string>
+    <string name="connection_address_family_ipv6_preferred">IPv6 পছন্দসই</string>
+    <string name="connection_address_family_ipv4_preferred">IPv4 পছন্দসই</string>
     <string name="connection_address_family_ipv4_hint">AAAA রেকর্ড এড়িয়ে IPv4-এ সংযোগ করে। DNS IPv6 ফেরত দিলে কিন্তু নেটওয়ার্ক তা রুট করতে না পারলে উপযোগী।</string>
     <string name="connection_address_family_ipv6_hint">A রেকর্ড এড়িয়ে IPv6-এ সংযোগ করে। শুধু-IPv6 নেটওয়ার্কে উপযোগী যেখানে IPv4 NAT কাজ করে না।</string>
     <string name="connections_field_bind_address">লোকাল বাইন্ড ঠিকানা</string>
@@ -387,6 +390,10 @@
     <string name="connections_helper_vnc_auth">ক্লাসিক VncAuth (৮-অক্ষরের পাসওয়ার্ড) এর জন্য ব্যবহারকারীর নাম খালি রাখুন। VeNCrypt (wayvnc, TigerVNC) এর জন্য ব্যবহারকারীর নাম পূরণ করুন — দীর্ঘ পাসওয়ার্ড এবং TLS এনক্রিপশন সমর্থন করে। macOS স্ক্রিন শেয়ারিংয়ের জন্য, নিজের ডেস্কটপ শেয়ার করতে আপনার macOS অ্যাকাউন্টের নাম ও পাসওয়ার্ড দিন।</string>
     <string name="connections_helper_rdp_host_via_ssh">SSH সার্ভার থেকে RDP সার্ভার কোথায় পৌঁছানো যায় — একই মেশিন হলে সাধারণত 127.0.0.1।</string>
     <string name="connections_helper_rdp_nla">ডিফল্টভাবে চালু। সার্ভার Haven-এর NLA প্রত্যাখ্যান করলে বন্ধ করুন (কিছু Windows Server 2025 সেটআপ — শুধু-SSL সংযোগের জন্য সার্ভারে \"Require NLA\" নিষ্ক্রিয় থাকতে হবে)।</string>
+    <string name="connections_toggle_rdp_kerberos">Kerberos প্রমাণীকরণ ব্যবহার করুন</string>
+    <string name="connections_helper_rdp_kerberos">NLA (SPNEGO)-এর ভেতরে Kerberos দিয়ে প্রমাণীকরণ করুন। IP ঠিকানার পরিবর্তে সার্ভারের হোস্টনাম (FQDN) ব্যবহার করুন।</string>
+    <string name="connections_field_rdp_kdc_optional">KDC সার্ভার (ঐচ্ছিক)</string>
+    <string name="connections_helper_rdp_kdc">_kerberos._tcp.&lt;realm&gt; DNS SRV দিয়ে স্বয়ংক্রিয়ভাবে খুঁজতে ফাঁকা রাখুন। ওভাররাইড করতে host, host:port বা tcp://host:88 দিন।</string>
     <string name="connections_action_manage_tunnels">টানেল পরিচালনা করুন…</string>
     <string name="connections_helper_cloudflare_routing">একটি Cloudflare Tunnel কানেক্টরের মাধ্যমে রাউটিং। উপরের হোস্ট টানেল হোস্টনাম হিসেবে ব্যবহৃত হয়; পোর্ট প্রযোজ্য নয় (কানেক্টর আপস্ট্রিম SSH লক্ষ্য নির্ধারণ করে)।</string>
     <string name="connections_vnc_depth_24">24-বিট রঙ (সেরা মান)</string>
@@ -611,6 +618,10 @@
     <string name="connections_helper_forward_pulseaudio">ফোনের PulseAudio ব্রিজ চালু করে, রিমোট পোর্ট 14713 লোকাল পোর্ট 4713-এ টানেল করে এবং SSH শেলে PULSE_SERVER=tcp:127.0.0.1:14713 এক্সপোর্ট করে।</string>
     <string name="connections_toggle_persist_rediscovered_host">পুনরায় খুঁজে পাওয়া LAN ঠিকানা সংরক্ষণ করুন</string>
     <string name="connections_helper_persist_rediscovered_host">কোনো লোকাল মেশিন নতুন IPv4 ঠিকানায় একই SSH হোস্ট কী প্রদান করলে প্রোফাইল আপডেট করুন। শুধুমাত্র সেই সেশনের জন্য পুনরায় খুঁজে পাওয়া ঠিকানায় সংযুক্ত হতে এবং আপনার কনফিগার করা হোস্ট (যেমন WireGuard IP) অপরিবর্তিত রাখতে এটি বন্ধ করুন।</string>
+    <string name="connections_toggle_legacy_host_key_fallback">পুরনো ssh-rsa হোস্ট কী দিয়ে আবার চেষ্টা করুন</string>
+    <string name="connections_helper_legacy_host_key_fallback">যখন সার্ভার শুধুমাত্র পুরনো SHA-1 ssh-rsa হোস্ট কী অফার করে, তখন এই অ্যালগরিদম যোগ করে একবার আবার সংযোগের চেষ্টা করুন। আধুনিক অ্যালগরিদম এখনও আগে চেষ্টা করা হয়, তাই যেসব সার্ভার সেগুলো সমর্থন করে সেগুলো প্রভাবিত হয় না। হ্যান্ডশেক দুর্বল করার বদলে ব্যর্থ হতে এটি বন্ধ করুন।</string>
+    <string name="connections_toggle_netbird_ssh_jwt">NetBird SSH সাইন-ইন (JWT)</string>
+    <string name="connections_helper_netbird_ssh_jwt">যেসব NetBird SSH সার্ভারে সাইন-ইন প্রয়োজন: ব্রাউজারে আপনার NetBird পরিচয় দিয়ে authenticate করুন এবং প্রাপ্ত টোকেনকে SSH পাসওয়ার্ড হিসেবে ব্যবহার করুন। শুধুমাত্র তখনই প্রযোজ্য যখন এই সংযোগ NetBird টানেল ব্যবহার করে।</string>
     <string name="connections_field_saved_password">সংরক্ষিত পাসওয়ার্ড (SSH / sudo)</string>
     <string name="connections_helper_saved_password">ঐচ্ছিক। Android Keystore-এ এনক্রিপ্ট করা থাকে এবং SSH পাসওয়ার্ড লগইন ও টার্মিনালে বায়োমেট্রিক sudo অটোফিলের জন্য ব্যবহৃত হয়।</string>
     <string name="connections_auth_banner_title">SSH প্রমাণীকরণ</string>
@@ -624,4 +635,40 @@
     <string name="connections_local_mode_android">Android</string>
     <string name="connections_local_mode_shizuku">Shizuku</string>
     <string name="connections_local_shell_shizuku_desc">Shizuku (ADB uid 2000 বা root) এর মাধ্যমে উন্নত অনুমতিসহ Android শেল (/system/bin/sh) চালায়। এজন্য Shizuku চালু ও অনুমোদিত থাকতে হবে।</string>
+    <string name="connections_field_rdp_audio">সাউন্ড প্লেব্যাক</string>
+    <string name="connections_rdp_audio_device">এই ডিভাইসে বাজান</string>
+    <string name="connections_rdp_audio_remote">রিমোট পিসিতে বাজান</string>
+    <string name="connections_rdp_audio_disabled">কখনও না</string>
+    <string name="connections_toggle_rdp_clipboard">ক্লিপবোর্ড শেয়ার করুন</string>
+    <string name="connections_helper_rdp_clipboard">ডিফল্টভাবে বন্ধ। এই ডিভাইস এবং রিমোট সেশনের মধ্যে দ্বিমুখী টেক্সট ক্লিপবোর্ড সিঙ্ক চালু করে।</string>
+    <string name="connections_field_rdp_shared_folder">শেয়ার করা ফোল্ডার</string>
+    <string name="connections_rdp_shared_folder_none">কোনোটিই নয়</string>
+    <string name="connections_button_choose_folder">ফোল্ডার বেছে নিন</string>
+    <string name="connections_helper_rdp_shared_folder">ডিফল্টভাবে বন্ধ। নির্বাচিত একটি ফোল্ডারকে রিমোট পিসিতে রিডাইরেক্টেড ড্রাইভ হিসেবে দেখায়।</string>
+    <string name="connections_toggle_rdp_location">অবস্থান শেয়ার করুন</string>
+    <string name="connections_helper_rdp_location">ডিফল্টভাবে বন্ধ। ডিভাইসের GNSS/নেটওয়ার্ক অবস্থান রিমোট সেশনে পাঠায়।</string>
+    <string name="connections_toggle_rdp_camera">ক্যামেরা শেয়ার করুন</string>
+    <string name="connections_helper_rdp_camera">ডিফল্টভাবে বন্ধ। ভিডিও ক্যাপচারের জন্য ডিভাইসের ক্যামেরা রিমোট সেশনে উন্মুক্ত করে।</string>
+    <string name="connections_toggle_rdp_microphone">মাইক্রোফোন শেয়ার করুন</string>
+    <string name="connections_helper_rdp_microphone">ডিফল্টভাবে বন্ধ। ডিভাইসের মাইক্রোফোন অডিও রিমোট সেশনে পাঠায়।</string>
+    <string name="connections_toggle_local_shell_root">রুট হিসেবে শুরু করুন (su)</string>
+    <string name="connections_helper_local_shell_root">ডিফল্টভাবে বন্ধ। Android শেল খোলার সময় su ব্যবহার করে ইন্টারঅ্যাক্টিভ রুট শেল চালু করে।</string>
+    <string name="connections_field_local_working_dir">প্রাথমিক ডিরেক্টরি</string>
+    <string name="connections_helper_local_working_dir">ঐচ্ছিক প্রাথমিক ডিরেক্টরি (যেমন / বা /sdcard)। ডিফল্ট অ্যাপ হোম ডিরেক্টরি ব্যবহার করতে খালি রাখুন।</string>
+    <string name="connections_toggle_ssh_keepalive">SSH কিপঅ্যালাইভ</string>
+    <string name="connections_helper_ssh_keepalive">নিষ্ক্রিয় সেশন যাতে রাউটার বা ফায়ারওয়াল বিচ্ছিন্ন না করে সেজন্য নিয়মিত SSH কিপঅ্যালাইভ পাঠান।</string>
+    <string name="connections_field_ssh_keepalive_interval">কিপঅ্যালাইভ বিরতি (সেকেন্ড)</string>
+    <string name="connections_helper_ssh_keepalive_interval">১৫-সেকেন্ডের ডিফল্ট রাখতে খালি রাখুন, অথবা সেকেন্ডে কাস্টম বিরতি দিন (যেমন 60 বা 1)।</string>
+    <string name="connections_toggle_local_color_prompt">রঙিন প্রম্পট</string>
+    <string name="connections_helper_local_color_prompt">ব্যবহারকারী, হোস্ট, ডিরেক্টরি এবং অ-শূন্য প্রস্থান কোডসহ রঙিন mksh প্রম্পট দেখান।</string>
+    <string name="connections_field_local_custom_ps1">কাস্টম প্রম্পট (PS1)</string>
+    <string name="connections_helper_local_custom_ps1">mksh-এর জন্য ঐচ্ছিক PS1 মান। ডিফল্ট বা রঙিন প্রম্পটের জন্য খালি রাখুন; ~/.mkshrc শেষে লোড হয়।</string>
+    <string name="connections_field_local_shell_command">শেল এক্সিকিউটেবল</string>
+    <string name="connections_helper_local_shell_command">ঐচ্ছিক শেল বাইনারি পাথ বা নাম (যেমন /data/local/tmp/bin/zsh)। না পাওয়া গেলে /system/bin/sh ব্যবহার করে।</string>
+    <string name="connections_hostkey_weak_warning">সতর্কতা: এই সার্ভারটি দুর্বল হোস্ট কী দিয়েছে। সার্ভারে Ed25519 ব্যবহার করুন।</string>
+    <string name="connections_hostkey_rsa2048_warning">নোট: RSA-2048 হোস্ট কী — এই সার্ভারে Ed25519 হোস্ট কী চালু করার কথা ভাবুন।</string>
+    <string name="connections_toggle_refuse_rsa">RSA অ্যালগরিদম প্রত্যাখ্যান করুন</string>
+    <string name="connections_helper_refuse_rsa">এই সংযোগে RSA হোস্ট কী ও ইউজার কী নিষিদ্ধ করুন (শুধুমাত্র Ed25519 / ECDSA)।</string>
+    <string name="connections_toggle_require_pq_kex">পোস্ট-কোয়ান্টাম KEX বাধ্যতামূলক করুন</string>
+    <string name="connections_helper_require_pq_kex">সার্ভার mlkem768x25519 বা sntrup761x25519 সমর্থন না করলে হ্যান্ডশেক ব্যর্থ হবে।</string>
 </resources>

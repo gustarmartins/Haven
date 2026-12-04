@@ -178,6 +178,14 @@ class McpToolsConsentTest {
             "detach_gps_from_guest",
             // Guest notification bridge teardown (#851) likewise reduces exposure.
             "detach_notify_from_guest",
+            // Read-only recipe catalog queries (#891).
+            "list_service_presets",
+            "export_guest_recipes",
+            // Redacted Mutiny peer listing + read-only session tree discovery.
+            "list_mutiny_peers",
+            "get_mutiny_session_tree",
+            // Read-only SSH key / known_hosts / server crypto posture audit.
+            "audit_ssh_crypto",
         )) {
             val c = tools.consentFor(name)
                 ?: error("$name not registered")
@@ -252,6 +260,11 @@ class McpToolsConsentTest {
             // inject into the shade behind notify_guest_exposure_enabled —
             // one session grant on top; detach is teardown → NEVER.
             "attach_notify_to_guest",
+            // Service-preset install (#891) matches install_app_pack's session grant.
+            "install_service_preset",
+            // Opening a mux session or throwing a notice/media onto a paired Mutiny peer.
+            "handoff_session_to_mutiny",
+            "present_to_mutiny",
         )) {
             val c = tools.consentFor(name)
                 ?: error("$name not registered")
@@ -309,6 +322,11 @@ class McpToolsConsentTest {
             // run_command).
             "generate_ssh_key",
             "deploy_key",
+            // Importing external guest recipes (#891) persists shell installers — per-call consent.
+            "import_guest_recipes",
+            // Enrolling or revoking a paired desktop Mutiny peer mutates the peer trust store.
+            "pair_mutiny_peer",
+            "revoke_mutiny_peer",
         )) {
             val c = tools.consentFor(name)
                 ?: error("$name not registered")
@@ -636,13 +654,13 @@ class McpToolsConsentTest {
             Section("gps", "GPS — precise fixes, logging & NTP service", 1,
                 "The phone's GNSS as a continuous capability: precise fix collection, foreground-service GPS logging, and the GPS-disciplined NTP service.",
                 listOf("gps", "ntp")),
-            Section("connections", "Connections & profiles", 9,
+            Section("connections", "Connections & profiles", 10,
                 "The saved SSH/SFTP/RDP/VNC/… connection profiles and their live connect/disconnect state.",
                 listOf("connection", "connect_profile", "disconnect_profile", "run_command", "bluetooth", "openai")),
-            Section("terminal", "Terminal, selection & sessions", 8,
+            Section("terminal", "Terminal, selection & sessions", 9,
                 "Reading and driving terminal sessions: input, scrollback, text selection, snippets, and workspace layouts.",
                 listOf("terminal", "selection", "snippet", "list_sessions", "auth_prompt", "session_picker", "workspace", "compose", "open_local_shell", "exited_session")),
-            Section("files", "Files, media & clipboard", 10,
+            Section("files", "Files, media & clipboard", 11,
                 "The unified file browser (local and SFTP), format conversion, media playback/streaming, encryption, and the clipboard.",
                 listOf("file", "directory", "watch", "sftp", "convert", "play_", "stream", "editor", "serve_", "encrypt", "decrypt", "clipboard", "view_file")),
             Section("rclone", "Cloud storage (rclone)", 4,
@@ -653,10 +671,13 @@ class McpToolsConsentTest {
                 listOf("mail")),
             Section("linux", "Linux guest (proot) & desktops", 2,
                 "The on-device Linux distros, their desktop environments and windows, guest services, the audio bridge, and guest-file access.",
-                listOf("proot", "distro", "desktop", "guest", "system_vm", "audio_bridge", "gl_smoke", "custom_binds", "app_window", "app_pack", "launch_app_in_desktop", "inspect_proot")),
-            Section("networking", "Networking — tunnels & port forwarding", 5,
-                "SSH tunnels, port forwards, the serial↔TCP bridge, and the port-knock / single-packet-auth gates.",
-                listOf("tunnel", "port_forward", "_forward", "port_knock", "knock", "_spa", "profile_routing", "serial")),
+                listOf("proot", "distro", "desktop", "guest", "system_vm", "audio_bridge", "gl_smoke", "custom_binds", "app_window", "app_pack", "service_preset", "launch_app_in_desktop", "inspect_proot")),
+            Section("networking", "Networking — tunnels, port forwarding & egress", 5,
+                "SSH tunnels, port forwards, the serial↔TCP bridge, the port-knock / single-packet-auth gates, and the controlled internet-egress consent gate.",
+                listOf("tunnel", "port_forward", "_forward", "port_knock", "knock", "_spa", "profile_routing", "serial", "egress")),
+            Section("mutiny", "Desktop terminal peering (Mutiny)", 6,
+                "Bidirectional peering with a desktop Mutiny terminal over Haven tunnels or SSH forwards: pairing, session-tree discovery, multiplexer session handoff, and throwing notices or inline images onto desktop panes.",
+                listOf("mutiny")),
             // Priority 1 (ahead of Linux guest) so usb_attach_to_guest files
             // here by its usb_ prefix, not under "guest".
             Section("usb", "USB & host-device brokers", 1,
@@ -666,13 +687,13 @@ class McpToolsConsentTest {
                 // the pairing code box's grant alongside the adb tools it
                 // exists for, rather than leaving it sectionless (#575).
                 listOf("usb", "adb", "list_bridges", "overlay_permission")),
-            Section("security", "Security — SSH keys, host keys, TOTP & age", 6,
+            Section("security", "Security — SSH keys, host keys, TOTP & age", 7,
                 "The SSH key store, pinned host keys (TOFU), trusted host CAs, TOTP secrets, and age encryption identities.",
-                listOf("ssh_key", "known_host", "forget_known_host", "trusted_host_ca", "totp", "age_identit", "deploy_key")),
-            Section("agent-you", "Agent ↔ you (attention & self-drive)", 7,
+                listOf("ssh_key", "ssh_crypto", "known_host", "forget_known_host", "trusted_host_ca", "totp", "age_identit", "deploy_key")),
+            Section("agent-you", "Agent ↔ you (attention & self-drive)", 8,
                 "How an agent reaches your attention (present_*, notifications, the agent-to-agent turn tools) and drives Haven's own UI.",
                 listOf("present_", "haven_ui", "raise_notification", "list_notifications", "self_message", "send_to_agent", "await_turn", "read_last_turn")),
-            Section("agent-endpoint", "Agent endpoint, device & diagnostics", 11,
+            Section("agent-endpoint", "Agent endpoint, device & diagnostics", 12,
                 "Pairing, standing policies, app info/update, preferences, and device diagnostics.",
                 listOf("standing_polic", "pair", "consent", "install_apk", "restart_app", "app_info", "check_for_update", "preference", "developer_settings", "logcat", "native_crash", "process_exit", "notification")),
         )
@@ -1181,5 +1202,42 @@ class McpToolsConsentTest {
         }.exceptionOrNull() as McpError
         assertEquals(-32602, bad.code)
         assertTrue(bad.message!!.contains("chroot-ng"))
+    }
+
+    /** #870: the shortcut-toolbar visibility policy is MCP-drivable so the
+     *  hide/reveal path can be exercised without tapping through Settings. */
+    @Test
+    fun `terminal_shortcut_toolbar preference round-trips all modes and rejects unknown values`() {
+        var current = UserPreferencesRepository.TerminalShortcutToolbar.SHOW
+        val prefs = mockk<UserPreferencesRepository>(relaxed = true)
+        every { prefs.terminalShortcutToolbar } answers { flowOf(current) }
+        coEvery { prefs.setTerminalShortcutToolbar(any()) } answers { current = firstArg() }
+        val tools = newTools(prefs)
+
+        val initial = runBlocking { tools.call("get_preference", JSONObject().put("key", "terminal_shortcut_toolbar")) }
+        assertEquals("SHOW", initial.getString("value"))
+
+        for (mode in UserPreferencesRepository.TerminalShortcutToolbar.entries) {
+            runBlocking {
+                tools.call("set_preference", JSONObject().put("key", "terminal_shortcut_toolbar").put("value", mode.name))
+            }
+            assertEquals(mode, current)
+            val after = runBlocking { tools.call("get_preference", JSONObject().put("key", "terminal_shortcut_toolbar")) }
+            assertEquals(mode.name, after.getString("value"))
+        }
+
+        // Case-insensitive like the other enum coercers.
+        runBlocking {
+            tools.call("set_preference", JSONObject().put("key", "terminal_shortcut_toolbar").put("value", "auto"))
+        }
+        assertEquals(UserPreferencesRepository.TerminalShortcutToolbar.AUTO, current)
+
+        val bad = runCatching {
+            runBlocking {
+                tools.call("set_preference", JSONObject().put("key", "terminal_shortcut_toolbar").put("value", "sometimes"))
+            }
+        }.exceptionOrNull() as McpError
+        assertEquals(-32602, bad.code)
+        assertTrue(bad.message!!.contains("SHOW/AUTO/HIDE"))
     }
 }

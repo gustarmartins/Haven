@@ -50,6 +50,13 @@
 
     <!-- Terminal section -->
     <string name="settings_session_persistence_title">会话持久化</string>
+    <string name="settings_default_address_family_title">默认地址族</string>
+    <string name="settings_default_address_family_subtitle">用于新的 SSH 连接</string>
+    <string name="settings_address_family_auto">自动</string>
+    <string name="settings_address_family_ipv4_only">仅 IPv4</string>
+    <string name="settings_address_family_ipv6_only">仅 IPv6</string>
+    <string name="settings_address_family_ipv6_preferred">IPv6 优先</string>
+    <string name="settings_address_family_ipv4_preferred">IPv4 优先</string>
     <string name="settings_session_persistence_none">无</string>
     <string name="settings_font_size_title">终端字体大小</string>
     <string name="settings_font_size_subtitle">%1$dsp</string>
@@ -273,6 +280,8 @@
     <string name="settings_toolbar_key_scale">按键缩放：%1$d%%</string>
     <string name="settings_toolbar_uniform_grid">统一按键网格</string>
     <string name="settings_toolbar_uniform_grid_desc">每个按键占用等宽格子（类似 Termux），过长的标签在格内换行，无需左右滑动。</string>
+    <string name="settings_toolbar_haptic_feedback">触觉反馈</string>
+    <string name="settings_toolbar_haptic_feedback_desc">点击工具栏按键时提供轻微震动反馈，遵循系统触觉反馈设置。</string>
     <string name="settings_terminal_font_title">终端字体</string>
     <string name="settings_terminal_font_default_label">Hack Nerd Font Mono（默认）</string>
     <string name="settings_terminal_font_custom_fmt">自定义：%1$s</string>
@@ -295,7 +304,7 @@
     <string name="settings_keyboard_mode_subtitle_custom">Custom — 用户自选 EditorInfo 标志</string>
     <string name="settings_keyboard_mode_subtitle_secure">Secure — 默认，禁止自动纠正</string>
     <string name="settings_keyboard_mode_secure_label">安全（默认）</string>
-    <string name="settings_keyboard_mode_secure_desc">真实软键盘并设置隐私标志：Gboard 麦克风、自动纠正、滑动输入和写作辅助均被禁止。最适合输入密码；蓝牙键盘同样适用。</string>
+    <string name="settings_keyboard_mode_secure_desc">真实软键盘并设置隐私标志：Gboard 麦克风、自动纠正、滑动输入和写作辅助均被禁止。最适合输入密码；蓝牙键盘同样适用。 此模式禁用中文/日文/韩文组合输入。如需输入 CJK，请使用工具栏的 中（组合）开关或标准模式。</string>
     <string name="settings_keyboard_mode_standard_label">标准</string>
     <string name="settings_keyboard_mode_standard_desc">完整 Gboard 功能——语音输入、滑动输入、自动纠正、词语预测。若软键盘在安全模式下无法使用，或需要自动纠正，请选此项。</string>
     <string name="settings_keyboard_mode_raw_label">Raw — 仅蓝牙/USB</string>
@@ -307,6 +316,8 @@
     <string name="settings_ctrl_shift_v_subtitle">硬件键盘 Ctrl+Shift+V 从 Android 剪贴板粘贴。关闭则将按键转发到远程 shell。</string>
     <string name="settings_auto_show_keyboard_title">打开终端时显示键盘</string>
     <string name="settings_auto_show_keyboard_subtitle">打开或切换到终端会话时自动弹出软键盘。只读会话可关闭；工具栏键盘键和双击仍可随时唤出</string>
+    <string name="settings_default_compose_mode_title">默认 CJK 组合模式</string>
+    <string name="settings_default_compose_mode_subtitle">新终端会话默认以组合（中）模式启动，无需每次会话切换中即可输入中文/日文/韩文。工具栏的中键仍可按会话关闭</string>
 
     <!-- Navigation Tabs dialog -->
 
@@ -342,9 +353,9 @@
     <string name="settings_reverse_tunnel_subtitle_set">已通过隧道连接到"%1$s"——WiFi 切换和应用重启后仍有效</string>
     <string name="settings_reverse_tunnel_subtitle_unset">未设置——端点仅在设备本地可访问</string>
     <string name="settings_reverse_tunnel_none">无（仅设备本地）</string>
-    <string name="settings_mcp_wireguard_title">在 WireGuard 隧道上暴露</string>
-    <string name="settings_mcp_wireguard_subtitle_on">已启用——也可通过活动 WireGuard 隧道的 &lt;wg-ip&gt;:8730 访问</string>
-    <string name="settings_mcp_wireguard_subtitle_off">已禁用——开启后可通过活动 WireGuard 隧道访问端点</string>
+    <string name="settings_mcp_wireguard_title">在 Haven 隧道上公开</string>
+    <string name="settings_mcp_wireguard_subtitle_on">已启用 — 可通过所选 WireGuard、Tailscale、NetBird、Yggdrasil、OpenVPN 或 AnyConnect 隧道访问</string>
+    <string name="settings_mcp_wireguard_subtitle_off">已禁用 — 开启以通过 Haven 用户态隧道提供 MCP</string>
     <string name="settings_mcp_lan_title">在 Wi-Fi/LAN 上暴露</string>
     <string name="settings_mcp_lan_subtitle_on">已启用——也可通过本地网络的 &lt;device-lan-ip&gt;:8730 访问</string>
     <string name="settings_mcp_lan_subtitle_off">已禁用——开启后可从同一 Wi-Fi/LAN 上的设备直接访问</string>
@@ -503,6 +514,11 @@
     </plurals>
     <string name="settings_hide_nav_bar_in_terminal_title">在终端中隐藏应用标签栏</string>
     <string name="settings_hide_nav_bar_in_terminal_subtitle">在终端屏幕上隐藏 Haven 的底部标签栏。Android 状态栏和导航栏保持可见。</string>
+    <string name="settings_shortcut_toolbar_title">快捷工具栏</string>
+    <string name="settings_shortcut_toolbar_subtitle">终端下方的额外按键行。“自动”会在连接实体键盘时隐藏它们。</string>
+    <string name="settings_shortcut_toolbar_show">始终显示</string>
+    <string name="settings_shortcut_toolbar_auto">自动</string>
+    <string name="settings_shortcut_toolbar_hide">始终隐藏</string>
     <string name="settings_credential_keystore_broken_title">凭据存储不可用</string>
     <string name="settings_credential_keystore_broken_subtitle">此设备的密钥库丢失了 Haven 的凭据密钥。已保存的密码无法读取,也无法保存新密码。点按以修复。</string>
     <string name="settings_credential_reset_title">修复凭据存储?</string>
@@ -562,6 +578,8 @@ Haven 中已存储的每一个私钥都需要重新导入或生成。它们已�
     <string name="settings_sudo_prompt_detection_subtitle">在出现 [sudo] 和 doas 提示时提供生物识别自动填充。密码在本机 Android Keystore 中加密保存，每次使用均需生物识别解锁，且绝不会暴露给 AI/MCP 工具。</string>
     <string name="settings_root_files_title">Root (/) 文件浏览器</string>
     <string name="settings_root_files_subtitle">在“文件”中显示 Root (/) 标签页，仅在打开该标签页时请求 su 权限。默认关闭，并与 MCP 工具隔离。</string>
+    <string name="settings_root_shell_init_mnt_ns_title">Root Shell：使用 init 挂载命名空间</string>
+    <string name="settings_root_shell_init_mnt_ns_subtitle">在以 root 启动的 Android Shell 会话中通过 nsenter -t 1 -m 进入 Android init (PID 1) 的挂载命名空间。默认关闭；不可用或被拒绝时自动回退。</string>
 
     <!-- Offline user guide (#833) -->
     <string name="settings_user_guide_title">使用指南</string>
@@ -597,4 +615,48 @@ Haven 中已存储的每一个私钥都需要重新导入或生成。它们已�
     <string name="settings_mcp_https_p12_imported_toast">已导入自定义 HTTPS 证书</string>
     <string name="settings_mcp_https_p12_import_failed_toast">无法导入 PKCS#12 证书包：%1$s</string>
     <string name="settings_mcp_https_p12_cleared_toast">已恢复为自动生成的根 CA</string>
+    <string name="settings_update_view_changelog_subtitle">点按阅读更新日志或打开发行版页面</string>
+    <string name="settings_update_changelog_dialog_title">%1$s 更新内容</string>
+    <string name="settings_update_changelog_empty">此构建未附带更新说明。</string>
+    <string name="settings_update_open_github_release">打开发行版页面</string>
+    <string name="settings_update_fdroid_subtitle">通过 F-Droid 安装 — 点按在 F-Droid 中打开 Haven</string>
+    <string name="settings_about_rolling_release">Haven 采用滚动发布模式，修复完成后即发布新版本；更新前请先查看更新说明。</string>
+    <string name="settings_update_download_install">下载并安装</string>
+    <string name="settings_update_downloading_pct">正在下载并校验… %1$d%%</string>
+    <string name="settings_update_downloading">正在下载并校验…</string>
+    <string name="settings_update_installed_shizuku">已通过 Shizuku 安装更新，重启 Haven 即可完成。</string>
+    <string name="settings_update_installer_opened">已将校验通过的 APK 移交系统安装程序。</string>
+    <string name="settings_update_install_failed">更新失败：%1$s</string>
+    <string name="settings_mcp_tunnel_url_title">复制隧道 MCP URL</string>
+    <string name="settings_mcp_tunnel_carrier_title">承载隧道</string>
+    <string name="settings_mcp_tunnel_carrier_auto">自动（首个活动隧道）</string>
+    <string name="settings_mcp_tunnel_tls_title">隧道 TLS 模式</string>
+    <string name="settings_mcp_tunnel_tls_auto">自动（端到端加密网络用 HTTP，OpenVPN/AnyConnect 用 HTTPS）</string>
+    <string name="settings_mcp_tunnel_tls_always">始终要求 HTTPS (TLS)</string>
+    <string name="settings_mcp_tunnel_allowlist_title">允许的隧道对端 IP / CIDR</string>
+    <string name="settings_mcp_tunnel_allowlist_any">绑定隧道上的任意对端</string>
+    <string name="settings_mcp_tunnel_allowlist_hint">逗号分隔的 IPv4/IPv6 地址或 CIDR 前缀（留空允许隧道内所有对端）。</string>
+    <string name="settings_mcp_allow_pairings_title">允许新的 MCP 配对</string>
+    <string name="settings_mcp_allow_pairings_on">未锁定 — 新客户端将在设备上请求批准（每次仅限一个）</string>
+    <string name="settings_mcp_allow_pairings_off">已锁定 — 拒绝未认证的配对请求，已配对令牌继续有效</string>
+    <string name="settings_mutiny_pair_title">配对 Mutiny 桌面端</string>
+    <string name="settings_mutiny_pair_subtitle">通过 Haven 隧道或 SSH 转发连接桌面 Mutiny 终端以共享会话</string>
+    <string name="settings_mutiny_pairing_wait">正在等待 Mutiny 桌面端批准…</string>
+    <string name="settings_mutiny_revoke">撤销 Mutiny 对端</string>
+    <string name="settings_mutiny_field_label">对端名称</string>
+    <string name="settings_mutiny_field_url">Mutiny HTTP MCP URL</string>
+    <string name="settings_mutiny_direct_loopback">直连回环 / 覆盖网 IP（不使用用户态隧道）</string>
+    <string name="settings_mutiny_field_token">预共享令牌（可选，留空则在桌面点击批准）</string>
+    <string name="settings_mutiny_pair_action">配对</string>
+    <string name="settings_mutiny_paired_toast">已与 Mutiny (%1$s) 配对</string>
+    <string name="settings_ssh_refuse_rsa_title">默认拒绝 RSA SSH 算法</string>
+    <string name="settings_ssh_refuse_rsa_subtitle">除非在单个连接中覆盖，否则禁止 SSH 配置文件使用 RSA 主机密钥和用户认证</string>
+    <string name="settings_ssh_require_pq_kex_title">默认强制要求后量子 SSH KEX</string>
+    <string name="settings_ssh_require_pq_kex_subtitle">除非在单个连接中覆盖，否则要求 SSH 配置文件使用 mlkem768x25519 或 sntrup761x25519</string>
+    <string name="settings_desktop_scroll_speed_title">桌面双指滚动速度</string>
+    <string name="settings_desktop_scroll_speed_subtitle">%1$.2f× — 双指滚动时远程页面移动的距离</string>
+    <string name="settings_desktop_scroll_speed_value">%1$.2f×</string>
+    <string name="settings_desktop_scroll_speed_hint">数值越大，每次滑动滚动得越远。在桌面工具栏的双指模式设为“滚动”时生效。</string>
+    <string name="settings_desktop_scroll_inertia_title">桌面惯性滚动</string>
+    <string name="settings_desktop_scroll_inertia_subtitle">双指快速一甩后远程页面继续滚动并逐渐停下，像笔记本触控板一样</string>
 </resources>

@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -108,7 +110,16 @@ fun HavenNavHost(
     mailSessionManager: sh.haven.core.mail.MailSessionManager,
     openAiSessionManager: sh.haven.core.openai.OpenAiSessionManager,
     mcpStatusHolder: sh.haven.core.data.agent.McpStatusHolder,
+    updateChecker: sh.haven.core.data.update.UpdateChecker? = null,
 ) {
+    val latestUpdateResult = if (updateChecker != null) {
+        val state by updateChecker.latestResult.collectAsState()
+        state
+    } else {
+        null
+    }
+    val hasAvailableUpdate =
+        latestUpdateResult is sh.haven.core.data.update.UpdateChecker.Result.Available
     // Desktop multi-session ViewModel — hoisted to nav scope so it survives tab switches
     val desktopViewModel: DesktopViewModel = hiltViewModel()
     val desktopTabsForAgent by desktopViewModel.tabs.collectAsState()
@@ -325,8 +336,16 @@ fun HavenNavHost(
                 nav.host, nav.port, nav.username, nav.password, nav.domain,
                 nav.sshForward, nav.sshSessionId, nav.profileId,
                 useNla = nav.useNla,
+                useKerberos = nav.useKerberos,
+                kdcUrl = nav.kdcUrl,
                 colorDepth = nav.colorDepth,
                 keyboardLayout = nav.keyboardLayout,
+                enableClipboard = nav.enableClipboard,
+                audioMode = nav.audioMode,
+                sharedFolderUri = nav.sharedFolderUri,
+                enableLocation = nav.enableLocation,
+                enableCamera = nav.enableCamera,
+                enableMicrophone = nav.enableMicrophone,
             )
             connectionsViewModel.onDesktopNavigated()
             requestScreen(Screen.Desktop)
@@ -448,12 +467,16 @@ fun HavenNavHost(
         .collectAsState(initial = null)
     val toolbarLayout by preferencesRepository.toolbarLayout
         .collectAsState(initial = sh.haven.core.data.preferences.ToolbarLayout.DEFAULT)
+    val terminalShortcutToolbar by preferencesRepository.terminalShortcutToolbar
+        .collectAsState(initial = sh.haven.core.data.preferences.UserPreferencesRepository.TerminalShortcutToolbar.SHOW)
     val snippetLibrary by preferencesRepository.snippetLibrary
         .collectAsState(initial = emptyList())
     val navBlockMode by preferencesRepository.navBlockMode
         .collectAsState(initial = sh.haven.core.data.preferences.NavBlockMode.ALIGNED)
     val toolbarUniformGrid by preferencesRepository.toolbarUniformGrid
         .collectAsState(initial = false)
+    val toolbarHapticFeedback by preferencesRepository.toolbarHapticFeedback
+        .collectAsState(initial = true)
     val toolbarKeyScale by preferencesRepository.toolbarKeyScale
         .collectAsState(initial = 1f)
     val editModeControlsPlacement by preferencesRepository.editModeControlsPlacement
@@ -474,6 +497,8 @@ fun HavenNavHost(
         .collectAsState(initial = false)
     val autoShowKeyboardInTerminal by preferencesRepository.autoShowKeyboardInTerminal
         .collectAsState(initial = true)
+    val defaultComposeMode by preferencesRepository.defaultComposeMode
+        .collectAsState(initial = false)
     val hideNavBarInTerminal by preferencesRepository.hideNavBarInTerminal
         .collectAsState(initial = false)
     val mouseInputEnabled by preferencesRepository.mouseInputEnabled
@@ -529,10 +554,20 @@ fun HavenNavHost(
         .collectAsState(initial = "MIDDLE_CLICK")
     val desktopThreeFingerTapAction by preferencesRepository.desktopThreeFingerTapAction
         .collectAsState(initial = "NONE")
+    val desktopScrollSpeed by preferencesRepository.desktopScrollSpeed
+        .collectAsState(initial = 1f)
+    val desktopScrollInertia by preferencesRepository.desktopScrollInertia
+        .collectAsState(initial = true)
+    // Seeds the desktop toolbar's two-finger scroll/pan toggle; each flip is
+    // written back, so the next desktop opens the way the last one was left.
+    val desktopTwoFingerScroll by preferencesRepository.desktopTwoFingerScroll
+        .collectAsState(initial = false)
     val desktopMouseGestures = remember(
         desktopLongPressAction,
         desktopTwoFingerTapAction,
         desktopThreeFingerTapAction,
+        desktopScrollSpeed,
+        desktopScrollInertia,
     ) {
         sh.haven.core.ui.DesktopMouseGestureConfig(
             longPressAction = sh.haven.core.ui.DesktopGestureAction.fromStorage(
@@ -546,6 +581,10 @@ fun HavenNavHost(
             threeFingerTapAction = sh.haven.core.ui.DesktopGestureAction.fromStorage(
                 desktopThreeFingerTapAction,
                 sh.haven.core.ui.DesktopGestureAction.NONE,
+            ),
+            scroll = sh.haven.core.ui.RemoteScrollConfig(
+                speed = desktopScrollSpeed,
+                inertia = desktopScrollInertia,
             ),
         )
     }
@@ -638,9 +677,10 @@ fun HavenNavHost(
             inputMode = desktopInputMode,
         )
     }
-    // Disable pager swipe when SFTP text editor or image tools are open
+    // Disable pager swipe when SFTP text editor, image tools or Markdown preview are open
     var sftpEditorOpen by remember { mutableStateOf(false) }
     var sftpImageToolOpen by remember { mutableStateOf(false) }
+    var sftpMarkdownPreviewOpen by remember { mutableStateOf(false) }
 
     // Nav bar drag-to-reorder state
     var navDragIndex by remember { mutableIntStateOf(-1) }
@@ -746,8 +786,10 @@ fun HavenNavHost(
                         horizontalPaddingDp = terminalHorizontalPadding,
                         terminalFontPath = terminalFontPath,
                         toolbarLayout = toolbarLayout,
+                        shortcutToolbarMode = terminalShortcutToolbar,
                         navBlockMode = navBlockMode,
                         toolbarUniformGrid = toolbarUniformGrid,
+                        toolbarHapticFeedback = toolbarHapticFeedback,
                         editModeControlsPlacement = editModeControlsPlacement,
                         desktopKeyPlacement = desktopKeyPlacement,
                         fullscreenButtonCorner = fullscreenButtonCorner,
@@ -759,6 +801,7 @@ fun HavenNavHost(
                         showCopyOutputButton = showCopyOutputButton,
                         keepScreenOnInTerminal = keepScreenOnInTerminal,
                         autoShowKeyboardInTerminal = autoShowKeyboardInTerminal,
+                        defaultComposeMode = defaultComposeMode,
                         mouseInputEnabled = mouseInputEnabled,
                         terminalRightClick = terminalRightClick,
                         tapToPositionCursorOnPrompt = tapToPositionCursorOnPrompt,
@@ -854,50 +897,59 @@ fun HavenNavHost(
                         if (waylandRunning) desktopViewModel.addWaylandTab()
                         else desktopViewModel.removeWaylandTab()
                     }
-                    DesktopScreen(
-                        desktopViewModel = desktopViewModel,
-                        toolbarLayout = toolbarLayout,
-                        navBlockMode = navBlockMode,
-                        toolbarUniformGrid = toolbarUniformGrid,
-                        toolbarMinKeyWidth = toolbarMinKeyWidth,
-                        toolbarKeyScale = toolbarKeyScale,
-                        editModeControlsPlacement = editModeControlsPlacement,
-                        snippetLibrary = snippetLibrary,
-                        onToolbarLayoutChanged = { newLayout ->
-                            coroutineScope.launch {
-                                preferencesRepository.setToolbarLayout(newLayout)
-                            }
-                        },
-                        onSnippetLibraryChanged = { newLibrary ->
-                            coroutineScope.launch {
-                                preferencesRepository.setSnippetLibrary(newLibrary)
-                            }
-                        },
-                        onOpenToolbarSettings = {
-                            openToolbarConfig = true
-                            coroutineScope.launch {
-                                requestScreen(Screen.Settings)
-                            }
-                        },
-                        rdpChipAnchor = rdpChipAnchor,
-                        onRdpChipAnchorChange = {
-                            coroutineScope.launch { preferencesRepository.setRdpChipAnchor(it) }
-                        },
-                        inputMode = desktopInputMode,
-                        onSetInputMode = { mode ->
-                            coroutineScope.launch { preferencesRepository.setDesktopInputMode(mode) }
-                        },
-                        touchpadSensitivity = desktopTouchpadSensitivity,
-                        onSetTouchpadSensitivity = { value ->
-                            coroutineScope.launch { preferencesRepository.setDesktopTouchpadSensitivity(value) }
-                        },
-                        mouseGestures = desktopMouseGestures,
-                        isActive = pagerState.settledPage == pageOf(Screen.Desktop),
-                        fullscreen = desktopFullscreen,
-                        onFullscreenChanged = { desktopFullscreen = it },
-                        onConnectedChanged = { desktopConnected = it },
-                        onNavigateToAgentActivity = { showAgentActivityOverlay = true },
-                    )
+                    // The VNC/RDP toolbar's two-finger scroll/pan toggle is remembered.
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        sh.haven.core.ui.LocalRemoteTwoFingerScroll provides
+                            sh.haven.core.ui.RemoteTwoFingerScrollPreference(desktopTwoFingerScroll) { enabled ->
+                                coroutineScope.launch { preferencesRepository.setDesktopTwoFingerScroll(enabled) }
+                            },
+                    ) {
+                        DesktopScreen(
+                            desktopViewModel = desktopViewModel,
+                            toolbarLayout = toolbarLayout,
+                            navBlockMode = navBlockMode,
+                            toolbarUniformGrid = toolbarUniformGrid,
+                            toolbarHapticFeedback = toolbarHapticFeedback,
+                            toolbarMinKeyWidth = toolbarMinKeyWidth,
+                            toolbarKeyScale = toolbarKeyScale,
+                            editModeControlsPlacement = editModeControlsPlacement,
+                            snippetLibrary = snippetLibrary,
+                            onToolbarLayoutChanged = { newLayout ->
+                                coroutineScope.launch {
+                                    preferencesRepository.setToolbarLayout(newLayout)
+                                }
+                            },
+                            onSnippetLibraryChanged = { newLibrary ->
+                                coroutineScope.launch {
+                                    preferencesRepository.setSnippetLibrary(newLibrary)
+                                }
+                            },
+                            onOpenToolbarSettings = {
+                                openToolbarConfig = true
+                                coroutineScope.launch {
+                                    requestScreen(Screen.Settings)
+                                }
+                            },
+                            rdpChipAnchor = rdpChipAnchor,
+                            onRdpChipAnchorChange = {
+                                coroutineScope.launch { preferencesRepository.setRdpChipAnchor(it) }
+                            },
+                            inputMode = desktopInputMode,
+                            onSetInputMode = { mode ->
+                                coroutineScope.launch { preferencesRepository.setDesktopInputMode(mode) }
+                            },
+                            touchpadSensitivity = desktopTouchpadSensitivity,
+                            onSetTouchpadSensitivity = { value ->
+                                coroutineScope.launch { preferencesRepository.setDesktopTouchpadSensitivity(value) }
+                            },
+                            mouseGestures = desktopMouseGestures,
+                            isActive = pagerState.settledPage == pageOf(Screen.Desktop),
+                            fullscreen = desktopFullscreen,
+                            onFullscreenChanged = { desktopFullscreen = it },
+                            onConnectedChanged = { desktopConnected = it },
+                            onNavigateToAgentActivity = { showAgentActivityOverlay = true },
+                        )
+                    }
                 }
                 Screen.Sftp -> {
                     // Share one SftpViewModel instance between the flick
@@ -913,7 +965,7 @@ fun HavenNavHost(
                             pagerState = pagerState,
                             scope = coroutineScope,
                             allowPageSwitch = false,
-                            isSelectionActive = { sftpSelectedPaths.isNotEmpty() || sftpEditorOpen || sftpImageToolOpen },
+                            isSelectionActive = { sftpSelectedPaths.isNotEmpty() || sftpEditorOpen || sftpImageToolOpen || sftpMarkdownPreviewOpen },
                             onSwipeActiveChange = { isUserSwiping = it },
                             onAdoptPage = { page -> screens.getOrNull(page)?.let { requestScreen(it) } },
                             onFlick = { rightward ->
@@ -934,6 +986,7 @@ fun HavenNavHost(
                         pendingRcloneProfileId = pendingRcloneProfileId,
                         onEditorOpenChanged = { sftpEditorOpen = it },
                         onImageToolOpenChanged = { sftpImageToolOpen = it },
+                        onMarkdownPreviewOpenChanged = { sftpMarkdownPreviewOpen = it },
                         sftpModifier = sftpModifier,
                         onAttachFinished = {
                             // Once the picker resolves (confirm or cancel)
@@ -1023,6 +1076,17 @@ fun HavenNavHost(
         }
     }
 
+    val appBarSurface = MaterialTheme.colorScheme.background
+    val effectiveStatusBarSurface = if (!terminalTransparent && terminalBackground != null) {
+        terminalBackground!!
+    } else {
+        appBarSurface
+    }
+    sh.haven.core.ui.theme.SyncSystemBarsAppearance(
+        statusBarDarkIcons = sh.haven.core.ui.theme.isLightSystemBarSurface(effectiveStatusBarSurface),
+        navigationBarDarkIcons = sh.haven.core.ui.theme.isLightSystemBarSurface(appBarSurface),
+    )
+
     Scaffold(
         // This app Scaffold owns the single translucent background layer.
         // - A translucent terminal pane handles its own per-tab blend, so we
@@ -1062,6 +1126,10 @@ fun HavenNavHost(
                                         baseTint = LocalContentColor.current,
                                         contentDescription = stringResource(screen.labelRes),
                                     )
+                                } else if (screen == Screen.Settings && hasAvailableUpdate) {
+                                    BadgedBox(badge = { Badge() }) {
+                                        Icon(screen.icon, contentDescription = stringResource(screen.labelRes))
+                                    }
                                 } else {
                                     Icon(screen.icon, contentDescription = stringResource(screen.labelRes))
                                 }
@@ -1195,6 +1263,10 @@ fun HavenNavHost(
                                                 baseTint = LocalContentColor.current,
                                                 contentDescription = stringResource(screen.labelRes),
                                             )
+                                        } else if (screen == Screen.Settings && hasAvailableUpdate) {
+                                            BadgedBox(badge = { Badge() }) {
+                                                Icon(screen.icon, contentDescription = stringResource(screen.labelRes))
+                                            }
                                         } else {
                                             Icon(screen.icon, contentDescription = stringResource(screen.labelRes))
                                         }

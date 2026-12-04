@@ -34,10 +34,10 @@
     <!-- Connections screen -->
     <string name="connections_title">Подключения</string>
     <string name="connections_add">Добавить подключение</string>
-    <string name="connections_quick_connect_placeholder">user@host или host:port</string>
+    <string name="connections_filter_or_connect_placeholder">Фильтр или user@host</string>
     <string name="connections_quick_connect_button">Подключить</string>
     <string name="connections_quick_connect_error">Формат: user@host или user@host:port</string>
-    <string name="connections_filter_placeholder">Фильтр подключений\u2026</string>
+    <string name="connections_connect_directly">Подключиться к %1$s</string>
     <string name="connections_filter_clear">Очистить фильтр</string>
     <string name="connections_reorder">Изменить порядок</string>
 
@@ -223,6 +223,7 @@
     <string name="connections_action_tunnels">Туннели</string>
     <string name="connections_action_reauthenticate">Пройти проверку заново</string>
     <string name="connections_action_cancel_oauth">Отменить OAuth</string>
+    <string name="connections_storage_connect_timeout">Тайм-аут подключения к хранилищу — см. Настройки → Журнал подключений</string>
 
     <string name="connections_hostkey_verify_hint">Прежде чем доверять, убедитесь, что этот отпечаток совпадает с ключом сервера.</string>
     <string name="connections_hostkey_changed_title">Ключ хоста изменился</string>
@@ -335,6 +336,8 @@
     <string name="connection_address_family_auto">Авто</string>
     <string name="connection_address_family_ipv4_only">Только IPv4</string>
     <string name="connection_address_family_ipv6_only">Только IPv6</string>
+    <string name="connection_address_family_ipv6_preferred">IPv6 приоритет</string>
+    <string name="connection_address_family_ipv4_preferred">IPv4 приоритет</string>
     <string name="connection_address_family_ipv4_hint">Пропускает записи AAAA и подключается по IPv4. Полезно, когда DNS возвращает IPv6, но сеть не может его маршрутизировать.</string>
     <string name="connection_address_family_ipv6_hint">Пропускает записи A и подключается по IPv6. Полезно в сетях только с IPv6, где IPv4-NAT не работает.</string>
     <string name="connections_field_bind_address">Локальный адрес привязки</string>
@@ -387,6 +390,10 @@
     <string name="connections_helper_vnc_auth">Оставьте имя пользователя пустым для классического VncAuth (8-символьный пароль). Заполните имя пользователя для VeNCrypt (wayvnc, TigerVNC) — поддерживает более длинные пароли и TLS-шифрование. Для общего экрана macOS укажите имя и пароль своей учётной записи macOS, чтобы открыть собственный рабочий стол.</string>
     <string name="connections_helper_rdp_host_via_ssh">Где RDP-сервер доступен с SSH-сервера — обычно 127.0.0.1, если это одна машина.</string>
     <string name="connections_helper_rdp_nla">Включено по умолчанию. Отключите, если сервер отклоняет NLA от Haven (некоторые конфигурации Windows Server 2025 — на сервере должно быть отключено \"Require NLA\" для подключения только по SSL).</string>
+    <string name="connections_toggle_rdp_kerberos">Использовать аутентификацию Kerberos</string>
+    <string name="connections_helper_rdp_kerberos">Аутентификация через Kerberos внутри NLA (SPNEGO). Укажите имя хоста (FQDN) сервера, а не IP-адрес.</string>
+    <string name="connections_field_rdp_kdc_optional">Сервер KDC (необязательно)</string>
+    <string name="connections_helper_rdp_kdc">Оставьте пустым для поиска через _kerberos._tcp.&lt;realm&gt; DNS SRV. Для переопределения укажите host, host:port или tcp://host:88.</string>
     <string name="connections_action_manage_tunnels">Управление туннелями…</string>
     <string name="connections_helper_cloudflare_routing">Маршрутизация через коннектор Cloudflare Tunnel. Хост выше используется как имя хоста туннеля; порт не применяется (коннектор сам определяет вышестоящую цель SSH).</string>
     <string name="connections_vnc_depth_24">24-битный цвет (наилучшее качество)</string>
@@ -611,6 +618,10 @@
     <string name="connections_helper_forward_pulseaudio">Запускает мост PulseAudio на телефоне, туннелирует удалённый порт 14713 на локальный порт 4713 и экспортирует PULSE_SERVER=tcp:127.0.0.1:14713 в оболочке SSH.</string>
     <string name="connections_toggle_persist_rediscovered_host">Сохранять переобнаруженный LAN-адрес</string>
     <string name="connections_helper_persist_rediscovered_host">Обновлять профиль, когда локальный узел предъявляет тот же SSH-ключ хоста по новому адресу IPv4. Отключите, чтобы подключаться по найденному адресу только на время сеанса и сохранять настроенный хост (например, IP WireGuard).</string>
+    <string name="connections_toggle_legacy_host_key_fallback">Повторить с устаревшим ключом хоста ssh-rsa</string>
+    <string name="connections_helper_legacy_host_key_fallback">Если сервер предлагает только устаревший ключ хоста ssh-rsa (SHA-1), подключение повторяется один раз с добавлением этого алгоритма. Современные алгоритмы по-прежнему пробуются первыми, поэтому серверы с их поддержкой не затрагиваются. Отключите, чтобы завершать ошибкой вместо ослабления рукопожатия.</string>
+    <string name="connections_toggle_netbird_ssh_jwt">Вход NetBird SSH (JWT)</string>
+    <string name="connections_helper_netbird_ssh_jwt">Для серверов NetBird SSH, требующих входа: войдите с помощью своей учётной записи NetBird в браузере и используйте полученный токен как пароль SSH. Применяется только когда это соединение использует туннель NetBird.</string>
     <string name="connections_field_saved_password">Сохранённый пароль (SSH / sudo)</string>
     <string name="connections_helper_saved_password">Необязательно. Зашифрован в Android Keystore и используется для входа по паролю SSH и биометрической автоподстановки sudo в терминале.</string>
     <string name="connections_auth_banner_title">Аутентификация SSH</string>
@@ -624,4 +635,40 @@
     <string name="connections_local_mode_android">Android</string>
     <string name="connections_local_mode_shizuku">Shizuku</string>
     <string name="connections_local_shell_shizuku_desc">Запускает привилегированную оболочку Android (/system/bin/sh) через Shizuku (ADB uid 2000 или root). Требуется запущенный и авторизованный сервис Shizuku.</string>
+    <string name="connections_field_rdp_audio">Воспроизведение звука</string>
+    <string name="connections_rdp_audio_device">На этом устройстве</string>
+    <string name="connections_rdp_audio_remote">На удалённом ПК</string>
+    <string name="connections_rdp_audio_disabled">Никогда</string>
+    <string name="connections_toggle_rdp_clipboard">Общий буфер обмена</string>
+    <string name="connections_helper_rdp_clipboard">По умолчанию выключено. Включает двустороннюю синхронизацию текстового буфера обмена между этим устройством и удалённым сеансом.</string>
+    <string name="connections_field_rdp_shared_folder">Общая папка</string>
+    <string name="connections_rdp_shared_folder_none">Нет</string>
+    <string name="connections_button_choose_folder">Выбрать папку</string>
+    <string name="connections_helper_rdp_shared_folder">По умолчанию выключено. Открывает одну выбранную папку на удалённом ПК как перенаправленный диск.</string>
+    <string name="connections_toggle_rdp_location">Общая геопозиция</string>
+    <string name="connections_helper_rdp_location">По умолчанию выключено. Передаёт данные геопозиции GNSS/сети устройства в удалённый сеанс.</string>
+    <string name="connections_toggle_rdp_camera">Общая камера</string>
+    <string name="connections_helper_rdp_camera">По умолчанию выключено. Предоставляет камеры устройства удалённому сеансу для захвата видео.</string>
+    <string name="connections_toggle_rdp_microphone">Общий микрофон</string>
+    <string name="connections_helper_rdp_microphone">По умолчанию выключено. Передаёт звук микрофона устройства в удалённый сеанс.</string>
+    <string name="connections_toggle_local_shell_root">Запускать от имени root (su)</string>
+    <string name="connections_helper_local_shell_root">По умолчанию выключено. Запускает интерактивную оболочку root через su при открытии Android Shell.</string>
+    <string name="connections_field_local_working_dir">Начальный каталог</string>
+    <string name="connections_helper_local_working_dir">Необязательный рабочий каталог (например, / или /sdcard). Оставьте пустым для домашнего каталога приложения.</string>
+    <string name="connections_toggle_ssh_keepalive">SSH keepalive</string>
+    <string name="connections_helper_ssh_keepalive">Периодически отправлять пакеты SSH keepalive, чтобы неактивные сессии не разрывались маршрутизаторами или межсетевыми экранами.</string>
+    <string name="connections_field_ssh_keepalive_interval">Интервал keepalive (сек)</string>
+    <string name="connections_helper_ssh_keepalive_interval">Оставьте пустым для стандартных 15 секунд или укажите интервал в секундах (например, 60 или 1).</string>
+    <string name="connections_toggle_local_color_prompt">Цветное приглашение</string>
+    <string name="connections_helper_local_color_prompt">Показывать цветное приглашение mksh с пользователем, хостом, каталогом и ненулевым кодом возврата.</string>
+    <string name="connections_field_local_custom_ps1">Своё приглашение (PS1)</string>
+    <string name="connections_helper_local_custom_ps1">Необязательный PS1 для mksh. Оставьте пустым для стандартного или цветного приглашения; ~/.mkshrc загружается последним.</string>
+    <string name="connections_field_local_shell_command">Исполняемый файл оболочки</string>
+    <string name="connections_helper_local_shell_command">Необязательный путь или имя оболочки (например, /data/local/tmp/bin/zsh). При отсутствии используется /system/bin/sh.</string>
+    <string name="connections_hostkey_weak_warning">Внимание: сервер предъявил слабый ключ хоста. Рекомендуется Ed25519.</string>
+    <string name="connections_hostkey_rsa2048_warning">Примечание: ключ хоста RSA-2048 — рекомендуется включить Ed25519 на этом сервере.</string>
+    <string name="connections_toggle_refuse_rsa">Запретить алгоритмы RSA</string>
+    <string name="connections_helper_refuse_rsa">Запрещает RSA-ключи хоста и пользователя для этого подключения (только Ed25519 / ECDSA).</string>
+    <string name="connections_toggle_require_pq_kex">Требовать постквантовый KEX</string>
+    <string name="connections_helper_require_pq_kex">Прерывает подключение, если сервер не согласует mlkem768x25519 или sntrup761x25519.</string>
 </resources>

@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.ScreenLockPortrait
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Info
@@ -90,8 +91,10 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -189,6 +192,7 @@ fun SettingsScreen(
     val updateCheckEnabled by viewModel.updateCheckEnabled.collectAsState()
     val updateCheckResult by viewModel.updateCheckResult.collectAsState()
     val updateCheckRunning by viewModel.updateCheckRunning.collectAsState()
+    val updateInstallState by viewModel.updateInstallState.collectAsState()
     val showLinuxVmCard by viewModel.showLinuxVmCard.collectAsState()
     val showDesktopsCard by viewModel.showDesktopsCard.collectAsState()
     val lockTimeout by viewModel.lockTimeout.collectAsState()
@@ -197,6 +201,7 @@ fun SettingsScreen(
     val scrollbackRows by viewModel.terminalScrollbackRows.collectAsState()
     val theme by viewModel.theme.collectAsState()
     val sessionManager by viewModel.sessionManager.collectAsState()
+    val defaultAddressFamily by viewModel.defaultAddressFamily.collectAsState()
     val colorScheme by viewModel.terminalColorScheme.collectAsState()
     val autoSwitchColorScheme by viewModel.terminalAutoSwitchScheme.collectAsState()
     val applySchemePalette by viewModel.terminalApplySchemePalette.collectAsState()
@@ -208,6 +213,7 @@ fun SettingsScreen(
     val snippetLibrary by viewModel.snippetLibrary.collectAsState()
     val navBlockMode by viewModel.navBlockMode.collectAsState()
     val toolbarUniformGrid by viewModel.toolbarUniformGrid.collectAsState()
+    val toolbarHapticFeedback by viewModel.toolbarHapticFeedback.collectAsState()
     val editModeControlsPlacement by viewModel.editModeControlsPlacement.collectAsState()
     val desktopKeyPlacement by viewModel.desktopKeyPlacement.collectAsState()
     val toolbarMinButtonWidth by viewModel.toolbarMinButtonWidth.collectAsState()
@@ -216,10 +222,12 @@ fun SettingsScreen(
     val showCopyOutputButton by viewModel.showCopyOutputButton.collectAsState()
     val keepScreenOnInTerminal by viewModel.keepScreenOnInTerminal.collectAsState()
     val autoShowKeyboardInTerminal by viewModel.autoShowKeyboardInTerminal.collectAsState()
+    val defaultComposeMode by viewModel.defaultComposeMode.collectAsState()
     val hideNavBarInTerminal by viewModel.hideNavBarInTerminal.collectAsState()
     val connectionLoggingEnabled by viewModel.connectionLoggingEnabled.collectAsState()
     val excludeFromRecents by viewModel.excludeFromRecents.collectAsState()
     val rootFilesEnabled by viewModel.rootFilesEnabled.collectAsState()
+    val rootShellInitMountNamespace by viewModel.rootShellInitMountNamespace.collectAsState()
     val verboseLoggingEnabled by viewModel.verboseLoggingEnabled.collectAsState()
     val rdpProgressiveUpgrade by viewModel.rdpProgressiveUpgrade.collectAsState()
     val rdpAvcEnabled by viewModel.rdpAvcEnabled.collectAsState()
@@ -230,10 +238,15 @@ fun SettingsScreen(
     val mouseInputEnabled by viewModel.mouseInputEnabled.collectAsState()
     val remoteClipboardToLocal by viewModel.remoteClipboardToLocalEnabled.collectAsState()
     val sudoPromptDetectionEnabled by viewModel.sudoPromptDetectionEnabled.collectAsState()
+    val sshRefuseRsa by viewModel.sshRefuseRsa.collectAsState()
+    val sshRequirePqKex by viewModel.sshRequirePqKex.collectAsState()
     val desktopInputMode by viewModel.desktopInputMode.collectAsState()
     val desktopLongPressAction by viewModel.desktopLongPressAction.collectAsState()
     val desktopTwoFingerTapAction by viewModel.desktopTwoFingerTapAction.collectAsState()
     val desktopThreeFingerTapAction by viewModel.desktopThreeFingerTapAction.collectAsState()
+    val desktopScrollSpeed by viewModel.desktopScrollSpeed.collectAsState()
+    val desktopScrollInertia by viewModel.desktopScrollInertia.collectAsState()
+    var showScrollSpeedDialog by remember { mutableStateOf(false) }
     val gpuUseVenus by viewModel.gpuUseVenus.collectAsState()
     val bandwidthAutoSuggest by viewModel.bandwidthAutoSuggest.collectAsState()
     val terminalRightClick by viewModel.terminalRightClick.collectAsState()
@@ -248,6 +261,7 @@ fun SettingsScreen(
     val reflowTerminalOnKeyboard by viewModel.reflowTerminalOnKeyboard.collectAsState()
     val terminalTabTitlesFollowSession by viewModel.terminalTabTitlesFollowSession.collectAsState()
     val terminalInlineImages by viewModel.terminalInlineImages.collectAsState()
+    val terminalShortcutToolbar by viewModel.terminalShortcutToolbar.collectAsState()
     val showTerminalTabBar by viewModel.showTerminalTabBar.collectAsState()
     val backupStatus by viewModel.backupStatus.collectAsState()
     val waylandShellCommand by viewModel.waylandShellCommand.collectAsState()
@@ -280,12 +294,14 @@ fun SettingsScreen(
     var showAmbiwidthModeDialog by remember { mutableStateOf(false) }
     var showScrollbackRowsDialog by remember { mutableStateOf(false) }
     var showSessionManagerDialog by remember { mutableStateOf(false) }
+    var showAddressFamilyDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showColorSchemeDialog by remember { mutableStateOf(false) }
     var showLightColorSchemeDialog by remember { mutableStateOf(false) }
     var showDarkColorSchemeDialog by remember { mutableStateOf(false) }
     var showBackgroundOpacityDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showUpdateChangelogDialog by remember { mutableStateOf(false) }
     var showUserGuideDialog by remember { mutableStateOf(false) }
     var showToolbarConfigDialog by remember { mutableStateOf(false) }
     var showKeyboardModeDialog by remember { mutableStateOf(false) }
@@ -378,13 +394,10 @@ fun SettingsScreen(
             },
             title = { Text(stringResource(R.string.settings_mcp_https_import_p12_title)) },
             text = {
-                OutlinedTextField(
+                sh.haven.core.ui.PasswordField(
                     value = mcpPkcs12Password,
                     onValueChange = { mcpPkcs12Password = it },
-                    label = { Text(stringResource(R.string.settings_mcp_https_p12_password_label)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    label = stringResource(R.string.settings_mcp_https_p12_password_label),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -607,6 +620,20 @@ fun SettingsScreen(
             checked = sudoPromptDetectionEnabled,
             onCheckedChange = viewModel::setSudoPromptDetectionEnabled,
         )
+        SettingsToggleItem(
+            icon = Icons.Filled.Shield,
+            title = stringResource(R.string.settings_ssh_refuse_rsa_title),
+            subtitle = stringResource(R.string.settings_ssh_refuse_rsa_subtitle),
+            checked = sshRefuseRsa,
+            onCheckedChange = viewModel::setSshRefuseRsa,
+        )
+        SettingsToggleItem(
+            icon = Icons.Filled.Shield,
+            title = stringResource(R.string.settings_ssh_require_pq_kex_title),
+            subtitle = stringResource(R.string.settings_ssh_require_pq_kex_subtitle),
+            checked = sshRequirePqKex,
+            onCheckedChange = viewModel::setSshRequirePqKex,
+        )
         // #579: only rendered when the Keystore has permanently lost Haven's
         // credential master key. A control that wipes every saved password is
         // not something to leave lying about in Settings on a healthy device,
@@ -825,6 +852,13 @@ fun SettingsScreen(
             checked = autoShowKeyboardInTerminal,
             onCheckedChange = viewModel::setAutoShowKeyboardInTerminal,
         )
+        SettingsToggleItem(
+            icon = Icons.Filled.Language,
+            title = stringResource(R.string.settings_default_compose_mode_title),
+            subtitle = stringResource(R.string.settings_default_compose_mode_subtitle),
+            checked = defaultComposeMode,
+            onCheckedChange = viewModel::setDefaultComposeMode,
+        )
 
         }
         CollapsibleSettingsSection(stringResource(R.string.settings_section_terminal), settingsExpanded[3], { settingsExpanded[3] = !settingsExpanded[3] }) {
@@ -837,6 +871,12 @@ fun SettingsScreen(
                 sessionManager.label
             },
             onClick = { showSessionManagerDialog = true },
+        )
+        SettingsItem(
+            icon = Icons.Filled.Language,
+            title = stringResource(R.string.settings_default_address_family_title),
+            subtitle = addressFamilyLabel(defaultAddressFamily),
+            onClick = { showAddressFamilyDialog = true },
         )
         SettingsItem(
             icon = Icons.Filled.Terminal,
@@ -962,6 +1002,17 @@ fun SettingsScreen(
             label = { mode -> stringResource(terminalInlineImagesLabel(mode)) },
             onChange = viewModel::setTerminalInlineImages,
         )
+        // Shortcut (extra keys) toolbar visibility (#870): always show, hide
+        // while a physical keyboard is attached, or always hide.
+        SettingsChipsItem(
+            icon = Icons.Filled.Keyboard,
+            title = stringResource(R.string.settings_shortcut_toolbar_title),
+            subtitle = stringResource(R.string.settings_shortcut_toolbar_subtitle),
+            options = UserPreferencesRepository.TerminalShortcutToolbar.entries,
+            selected = terminalShortcutToolbar,
+            label = { mode -> stringResource(shortcutToolbarLabel(mode)) },
+            onChange = viewModel::setTerminalShortcutToolbar,
+        )
 
         }
         CollapsibleSettingsSection(stringResource(R.string.settings_section_desktop), settingsExpanded[4], { settingsExpanded[4] = !settingsExpanded[4] }) {
@@ -1028,6 +1079,19 @@ fun SettingsScreen(
             selected = desktopThreeFingerTapAction,
             label = { action -> stringResource(desktopGestureActionLabel(action)) },
             onChange = viewModel::setDesktopThreeFingerTapAction,
+        )
+        SettingsItem(
+            icon = Icons.Filled.SwapVert,
+            title = stringResource(R.string.settings_desktop_scroll_speed_title),
+            subtitle = stringResource(R.string.settings_desktop_scroll_speed_subtitle, desktopScrollSpeed),
+            onClick = { showScrollSpeedDialog = true },
+        )
+        SettingsToggleItem(
+            icon = Icons.Filled.SwapVert,
+            title = stringResource(R.string.settings_desktop_scroll_inertia_title),
+            subtitle = stringResource(R.string.settings_desktop_scroll_inertia_subtitle),
+            checked = desktopScrollInertia,
+            onCheckedChange = viewModel::setDesktopScrollInertia,
         )
         // Selects the GPU stack for the native compositor.
         if (nativeFeatures.wayland) {
@@ -1193,7 +1257,7 @@ fun SettingsScreen(
                         capturing = false
                         Toast.makeText(context, logcatSavedMsg, Toast.LENGTH_SHORT).show()
                     } else {
-                        capturing = helper.startLogcatCapture()
+                        capturing = helper.startLogcatCapture(context)
                         if (capturing) {
                             Toast.makeText(context, logcatStartedMsg, Toast.LENGTH_SHORT).show()
                         } else {
@@ -1291,6 +1355,14 @@ fun SettingsScreen(
             subtitle = stringResource(R.string.settings_root_files_subtitle),
             checked = rootFilesEnabled,
             onCheckedChange = viewModel::setRootFilesEnabled,
+        )
+
+        SettingsToggleItem(
+            icon = Icons.Filled.Terminal,
+            title = stringResource(R.string.settings_root_shell_init_mnt_ns_title),
+            subtitle = stringResource(R.string.settings_root_shell_init_mnt_ns_subtitle),
+            checked = rootShellInitMountNamespace,
+            onCheckedChange = viewModel::setRootShellInitMountNamespace,
         )
 
         // Media extensions stays in Advanced (moved up from below the MCP
@@ -1407,9 +1479,10 @@ fun SettingsScreen(
             // laptop" has an answer without checking logs.
             val nearCarrierStatus by viewModel.mcpNearCarrierStatus.collectAsState()
             nearCarrierStatus.profileLabel?.let { label ->
+                val nearUrl = "http://127.0.0.1:${nearCarrierStatus.remotePort}/mcp"
                 Text(
                     text = if (nearCarrierStatus.active) {
-                        stringResource(R.string.settings_reverse_tunnel_status_active, label)
+                        "${stringResource(R.string.settings_reverse_tunnel_status_active, label)} ($nearUrl)"
                     } else {
                         stringResource(R.string.settings_reverse_tunnel_status_inactive, label)
                     },
@@ -1419,7 +1492,25 @@ fun SettingsScreen(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+                    modifier = Modifier
+                        .padding(start = 24.dp, end = 24.dp, bottom = 8.dp)
+                        .let { mod ->
+                            if (nearCarrierStatus.active) {
+                                mod.clickable {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                        as? android.content.ClipboardManager
+                                    clipboard?.setPrimaryClip(
+                                        android.content.ClipData.newPlainText(
+                                            "Haven Near MCP URL",
+                                            nearUrl,
+                                        ),
+                                    )
+                                    Toast.makeText(context, mcpUrlCopiedMsg, Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                mod
+                            }
+                        },
                 )
             }
 
@@ -1438,6 +1529,9 @@ fun SettingsScreen(
                 checked = mcpWireguardEnabled,
                 onCheckedChange = viewModel::setMcpWireguardEnabled,
             )
+            if (mcpWireguardEnabled) {
+                McpTunnelCarrierDetailsSection(viewModel = viewModel)
+            }
 
             // Warn when another app's system VPN holds the same address Haven's
             // userspace WireGuard netstack binds — the kernel VPN shadows our
@@ -1574,6 +1668,7 @@ fun SettingsScreen(
                 checked = trustLoopbackMcpClients,
                 onCheckedChange = viewModel::setTrustLoopbackMcpClients,
             )
+            McpPairingLockAndMutinyPeersSection(viewModel = viewModel)
 
             // Endpoint URL is always the canonical port range start —
             // the server binds to the first free port in 8730..8739
@@ -1711,7 +1806,12 @@ fun SettingsScreen(
         }
 
         }
-        CollapsibleSettingsSection(stringResource(R.string.settings_section_about), settingsExpanded[9], { settingsExpanded[9] = !settingsExpanded[9] }) {
+        CollapsibleSettingsSection(
+            title = stringResource(R.string.settings_section_about),
+            expanded = settingsExpanded[9],
+            onToggle = { settingsExpanded[9] = !settingsExpanded[9] },
+            showBadge = updateCheckResult is UpdateChecker.Result.Available,
+        ) {
         SettingsItem(
             icon = Icons.Filled.Info,
             title = stringResource(R.string.settings_about_title),
@@ -1724,57 +1824,68 @@ fun SettingsScreen(
             subtitle = stringResource(R.string.settings_user_guide_subtitle),
             onClick = { showUserGuideDialog = true },
         )
-        // #578. Only a copy signed with the GitHub-release key can install a
-        // GitHub release over itself, so on any other channel the honest thing
-        // is to say where updates come from rather than offer a download that
-        // Android will refuse.
-        if (viewModel.updateChannel == UpdateChecker.Channel.GITHUB_RELEASE) {
-            SettingsToggleItem(
-                icon = Icons.Filled.SystemUpdate,
-                title = stringResource(R.string.settings_update_check_title),
-                subtitle = stringResource(R.string.settings_update_check_subtitle),
-                checked = updateCheckEnabled,
-                onCheckedChange = viewModel::setUpdateCheckEnabled,
-            )
-            val updateSubtitle = when (val r = updateCheckResult) {
-                null -> stringResource(R.string.settings_update_check_now_subtitle)
-                is UpdateChecker.Result.Available ->
-                    stringResource(R.string.settings_update_check_available)
-                is UpdateChecker.Result.UpToDate ->
-                    stringResource(R.string.settings_update_check_up_to_date, r.installedVersion)
-                is UpdateChecker.Result.Failed ->
-                    stringResource(R.string.settings_update_check_failed, r.message)
-                UpdateChecker.Result.WrongChannel ->
-                    stringResource(R.string.settings_update_check_other_channel)
+        // #578 / #874. Only a copy signed with the GitHub-release key can
+        // install a GitHub release over itself. F-Droid copies link directly to
+        // Haven's F-Droid listing, and self-built copies state why no release
+        // download is offered.
+        when (viewModel.updateChannel) {
+            UpdateChecker.Channel.GITHUB_RELEASE -> {
+                SettingsToggleItem(
+                    icon = Icons.Filled.SystemUpdate,
+                    title = stringResource(R.string.settings_update_check_title),
+                    subtitle = stringResource(R.string.settings_update_check_subtitle),
+                    checked = updateCheckEnabled,
+                    onCheckedChange = viewModel::setUpdateCheckEnabled,
+                )
+                val updateSubtitle = when (val r = updateCheckResult) {
+                    null -> stringResource(R.string.settings_update_check_now_subtitle)
+                    is UpdateChecker.Result.Available ->
+                        stringResource(R.string.settings_update_view_changelog_subtitle)
+                    is UpdateChecker.Result.UpToDate ->
+                        stringResource(R.string.settings_update_check_up_to_date, r.installedVersion)
+                    is UpdateChecker.Result.Failed ->
+                        stringResource(R.string.settings_update_check_failed, r.message)
+                    UpdateChecker.Result.WrongChannel ->
+                        stringResource(R.string.settings_update_check_other_channel)
+                }
+                val available = updateCheckResult as? UpdateChecker.Result.Available
+                SettingsItem(
+                    icon = if (available != null) Icons.Filled.Download else Icons.Filled.Refresh,
+                    title = if (updateCheckRunning) {
+                        stringResource(R.string.settings_update_checking)
+                    } else if (available != null) {
+                        stringResource(R.string.settings_update_open_release, available.version)
+                    } else {
+                        stringResource(R.string.settings_update_check_now_title)
+                    },
+                    subtitle = updateSubtitle,
+                    onClick = {
+                        if (available != null) {
+                            showUpdateChangelogDialog = true
+                        } else if (!updateCheckRunning) {
+                            viewModel.checkForUpdateNow()
+                        }
+                    },
+                )
             }
-            val available = updateCheckResult as? UpdateChecker.Result.Available
-            SettingsItem(
-                icon = if (available != null) Icons.Filled.Download else Icons.Filled.Refresh,
-                title = if (updateCheckRunning) {
-                    stringResource(R.string.settings_update_checking)
-                } else if (available != null) {
-                    stringResource(R.string.settings_update_open_release, available.version)
-                } else {
-                    stringResource(R.string.settings_update_check_now_title)
-                },
-                subtitle = updateSubtitle,
-                onClick = {
-                    if (available != null) {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(available.releaseUrl)),
-                        )
-                    } else if (!updateCheckRunning) {
-                        viewModel.checkForUpdateNow()
-                    }
-                },
-            )
-        } else {
-            SettingsItem(
-                icon = Icons.Filled.SystemUpdate,
-                title = stringResource(R.string.settings_update_check_title),
-                subtitle = stringResource(R.string.settings_update_check_other_channel),
-                onClick = {},
-            )
+            UpdateChecker.Channel.FDROID -> {
+                SettingsItem(
+                    icon = Icons.Filled.SystemUpdate,
+                    title = stringResource(R.string.settings_update_check_title),
+                    subtitle = stringResource(R.string.settings_update_fdroid_subtitle),
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(FDROID_URL)))
+                    },
+                )
+            }
+            UpdateChecker.Channel.OTHER -> {
+                SettingsItem(
+                    icon = Icons.Filled.SystemUpdate,
+                    title = stringResource(R.string.settings_update_check_title),
+                    subtitle = stringResource(R.string.settings_update_check_other_channel),
+                    onClick = {},
+                )
+            }
         }
         SettingsItem(
             icon = Icons.Filled.Favorite,
@@ -1810,6 +1921,28 @@ fun SettingsScreen(
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KOFI_URL)))
             },
         )
+    }
+
+    if (showUpdateChangelogDialog) {
+        val available = updateCheckResult as? UpdateChecker.Result.Available
+        if (available != null) {
+            UpdateChangelogDialog(
+                available = available,
+                installState = updateInstallState,
+                onDismiss = {
+                    viewModel.clearUpdateInstallState()
+                    showUpdateChangelogDialog = false
+                },
+                onInstall = { viewModel.installAvailableUpdate(available) },
+                onOpenReleasePage = {
+                    viewModel.clearUpdateInstallState()
+                    showUpdateChangelogDialog = false
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(available.releaseUrl)))
+                },
+            )
+        } else {
+            showUpdateChangelogDialog = false
+        }
     }
 
     if (showUserGuideDialog) {
@@ -2157,6 +2290,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showScrollSpeedDialog) {
+        DesktopScrollSpeedDialog(
+            current = desktopScrollSpeed,
+            onDismiss = { showScrollSpeedDialog = false },
+            onConfirm = { value ->
+                viewModel.setDesktopScrollSpeed(value)
+                showScrollSpeedDialog = false
+            },
+        )
+    }
+
     if (showBackgroundOpacityDialog) {
         TerminalOpacityDialog(
             currentOpacity = backgroundOpacity,
@@ -2258,6 +2402,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showAddressFamilyDialog) {
+        AddressFamilyDialog(
+            current = defaultAddressFamily,
+            onDismiss = { showAddressFamilyDialog = false },
+            onSelect = { selected ->
+                viewModel.setDefaultAddressFamily(selected)
+                showAddressFamilyDialog = false
+            },
+        )
+    }
+
     if (showFontSizeDialog) {
         FontSizeDialog(
             currentSize = fontSize,
@@ -2320,6 +2475,7 @@ fun SettingsScreen(
             snippetLibrary = snippetLibrary,
             navBlockMode = navBlockMode,
             uniformGrid = toolbarUniformGrid,
+            hapticFeedback = toolbarHapticFeedback,
             editModeControlsPlacement = editModeControlsPlacement,
             desktopKeyPlacement = desktopKeyPlacement,
             minButtonWidth = toolbarMinButtonWidth,
@@ -2338,6 +2494,7 @@ fun SettingsScreen(
             },
             onNavBlockModeChange = { viewModel.setNavBlockMode(it) },
             onUniformGridChange = { viewModel.setToolbarUniformGrid(it) },
+            onHapticFeedbackChange = { viewModel.setToolbarHapticFeedback(it) },
             onEditControlsPlacementChange = { viewModel.setEditModeControlsPlacement(it) },
             onDesktopKeyPlacementChange = { viewModel.setDesktopKeyPlacement(it) },
         )
@@ -2799,7 +2956,118 @@ private fun BackupPasswordDialog(
 }
 
 private const val GITHUB_URL = "https://github.com/gustarmartins/Haven"
+private const val FDROID_URL = "https://f-droid.org/en/packages/sh.haven.app/"
 private const val KOFI_URL = "https://ko-fi.com/glassontin"
+
+@Composable
+private fun UpdateChangelogDialog(
+    available: UpdateChecker.Result.Available,
+    installState: SettingsViewModel.UpdateInstallState,
+    onDismiss: () -> Unit,
+    onInstall: () -> Unit,
+    onOpenReleasePage: () -> Unit,
+) {
+    val busy = installState is SettingsViewModel.UpdateInstallState.Downloading ||
+        installState is SettingsViewModel.UpdateInstallState.Installing
+    val canDirectInstall = available.apkDownloadUrl != null && available.sha256SumsUrl != null
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = {
+            Text(stringResource(R.string.settings_update_changelog_dialog_title, available.version))
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = available.releaseNotes.ifBlank {
+                        stringResource(R.string.settings_update_changelog_empty)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                when (installState) {
+                    SettingsViewModel.UpdateInstallState.Idle -> Unit
+                    is SettingsViewModel.UpdateInstallState.Downloading -> {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val pct = installState.percent
+                        if (pct != null) {
+                            LinearProgressIndicator(
+                                progress = { pct / 100f },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.settings_update_downloading_pct, pct),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.settings_update_downloading),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    SettingsViewModel.UpdateInstallState.Installing -> {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.settings_update_downloading),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    is SettingsViewModel.UpdateInstallState.Succeeded -> {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = if (installState.usedShizuku) {
+                                stringResource(R.string.settings_update_installed_shizuku)
+                            } else {
+                                stringResource(R.string.settings_update_installer_opened)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    is SettingsViewModel.UpdateInstallState.Failed -> {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = stringResource(R.string.settings_update_install_failed, installState.message),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (canDirectInstall) {
+                TextButton(enabled = !busy, onClick = onInstall) {
+                    Text(stringResource(R.string.settings_update_download_install))
+                }
+            } else {
+                TextButton(onClick = onOpenReleasePage) {
+                    Text(stringResource(R.string.settings_update_open_github_release))
+                }
+            }
+        },
+        dismissButton = {
+            Row {
+                if (canDirectInstall) {
+                    TextButton(enabled = !busy, onClick = onOpenReleasePage) {
+                        Text(stringResource(R.string.settings_update_open_github_release))
+                    }
+                }
+                TextButton(enabled = !busy, onClick = onDismiss) {
+                    Text(stringResource(R.string.common_close))
+                }
+            }
+        },
+    )
+}
 
 @Composable
 private fun AboutDialog(
@@ -2836,6 +3104,12 @@ private fun AboutDialog(
                 Text(
                     text = stringResource(R.string.settings_about_android, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
                     style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_about_rolling_release),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
@@ -3243,6 +3517,50 @@ private fun ColorSchemeDialog(
 }
 
 @Composable
+private fun addressFamilyLabel(family: String): String = when (family) {
+    "IPV4_ONLY" -> stringResource(R.string.settings_address_family_ipv4_only)
+    "IPV6_ONLY" -> stringResource(R.string.settings_address_family_ipv6_only)
+    "IPV6_PREFERRED" -> stringResource(R.string.settings_address_family_ipv6_preferred)
+    "IPV4_PREFERRED" -> stringResource(R.string.settings_address_family_ipv4_preferred)
+    else -> stringResource(R.string.settings_address_family_auto)
+}
+
+/** Global default address family for new SSH connections (#855). */
+@Composable
+private fun AddressFamilyDialog(
+    current: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    val families = listOf("AUTO", "IPV4_ONLY", "IPV6_ONLY", "IPV6_PREFERRED", "IPV4_PREFERRED")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_default_address_family_title)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    stringResource(R.string.settings_default_address_family_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                families.forEach { family ->
+                    ListItem(
+                        headlineContent = { Text(addressFamilyLabel(family)) },
+                        leadingContent = {
+                            RadioButton(selected = family == current, onClick = null)
+                        },
+                        modifier = Modifier.clickable(role = Role.RadioButton) {
+                            onSelect(family)
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+    )
+}
+
+@Composable
 private fun SessionManagerDialog(
     current: UserPreferencesRepository.SessionManager,
     commandOverride: String?,
@@ -3353,6 +3671,56 @@ private fun TerminalOpacityDialog(
                 )
                 Text(
                     text = stringResource(R.string.settings_terminal_opacity_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(sliderValue) }) {
+                Text(stringResource(R.string.common_ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun DesktopScrollSpeedDialog(
+    current: Float,
+    onDismiss: () -> Unit,
+    onConfirm: (Float) -> Unit,
+) {
+    var sliderValue by remember {
+        mutableFloatStateOf(
+            current.coerceIn(sh.haven.core.ui.RemoteScrollConfig.MIN_SPEED, sh.haven.core.ui.RemoteScrollConfig.MAX_SPEED),
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_desktop_scroll_speed_title)) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_desktop_scroll_speed_value, sliderValue),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = sliderValue,
+                    // Quarter steps from 0.5× to 3×.
+                    onValueChange = { sliderValue = (it * 4).roundToInt() / 4f },
+                    valueRange = sh.haven.core.ui.RemoteScrollConfig.MIN_SPEED..sh.haven.core.ui.RemoteScrollConfig.MAX_SPEED,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Text(
+                    text = stringResource(R.string.settings_desktop_scroll_speed_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -3612,6 +3980,7 @@ private fun CollapsibleSettingsSection(
     title: String,
     expanded: Boolean,
     onToggle: () -> Unit,
+    showBadge: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     androidx.compose.foundation.layout.Row(
@@ -3627,6 +3996,10 @@ private fun CollapsibleSettingsSection(
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
         )
+        if (showBadge) {
+            Badge()
+            Spacer(Modifier.width(8.dp))
+        }
         Icon(
             imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
             contentDescription = null,
@@ -3639,7 +4012,7 @@ private fun CollapsibleSettingsSection(
 }
 
 @Composable
-private fun SettingsToggleItem(
+internal fun SettingsToggleItem(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -3664,7 +4037,7 @@ private fun SettingsToggleItem(
 @OptIn(ExperimentalMaterial3Api::class)
 
 @Composable
-private fun SettingsItem(
+internal fun SettingsItem(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -3756,6 +4129,14 @@ private fun terminalInlineImagesLabel(mode: UserPreferencesRepository.TerminalIn
     UserPreferencesRepository.TerminalInlineImages.ALWAYS -> R.string.settings_inline_images_always
 }
 
+/** String resource for a [UserPreferencesRepository.TerminalShortcutToolbar] chip label (#870). */
+@androidx.annotation.StringRes
+private fun shortcutToolbarLabel(mode: UserPreferencesRepository.TerminalShortcutToolbar): Int = when (mode) {
+    UserPreferencesRepository.TerminalShortcutToolbar.SHOW -> R.string.settings_shortcut_toolbar_show
+    UserPreferencesRepository.TerminalShortcutToolbar.AUTO -> R.string.settings_shortcut_toolbar_auto
+    UserPreferencesRepository.TerminalShortcutToolbar.HIDE -> R.string.settings_shortcut_toolbar_hide
+}
+
 /** Assignment for a key in the toolbar config dialog. */
 private enum class KeyAssignment { ROW1, ROW2, OFF }
 
@@ -3782,6 +4163,7 @@ private fun ToolbarConfigDialog(
     snippetLibrary: List<ToolbarItem.Custom>,
     navBlockMode: NavBlockMode,
     uniformGrid: Boolean,
+    hapticFeedback: Boolean,
     editModeControlsPlacement: EditModeControlsPlacement,
     desktopKeyPlacement: DesktopKeyPlacement,
     minButtonWidth: Int,
@@ -3794,6 +4176,7 @@ private fun ToolbarConfigDialog(
     onSaveJson: (String) -> Unit,
     onNavBlockModeChange: (NavBlockMode) -> Unit,
     onUniformGridChange: (Boolean) -> Unit,
+    onHapticFeedbackChange: (Boolean) -> Unit,
     onEditControlsPlacementChange: (EditModeControlsPlacement) -> Unit,
     onDesktopKeyPlacementChange: (DesktopKeyPlacement) -> Unit,
 ) {
@@ -3812,6 +4195,7 @@ private fun ToolbarConfigDialog(
             snippetLibrary = snippetLibrary,
             navBlockMode = navBlockMode,
             uniformGrid = uniformGrid,
+            hapticFeedback = hapticFeedback,
             editModeControlsPlacement = editModeControlsPlacement,
             desktopKeyPlacement = desktopKeyPlacement,
             minButtonWidth = minButtonWidth,
@@ -3826,6 +4210,7 @@ private fun ToolbarConfigDialog(
             onAdvancedMode = { advancedMode = true },
             onNavBlockModeChange = onNavBlockModeChange,
             onUniformGridChange = onUniformGridChange,
+            onHapticFeedbackChange = onHapticFeedbackChange,
             onEditControlsPlacementChange = onEditControlsPlacementChange,
             onDesktopKeyPlacementChange = onDesktopKeyPlacementChange,
         )
@@ -3843,6 +4228,7 @@ private fun ToolbarSimpleEditor(
     snippetLibrary: List<ToolbarItem.Custom>,
     navBlockMode: NavBlockMode,
     uniformGrid: Boolean,
+    hapticFeedback: Boolean,
     editModeControlsPlacement: EditModeControlsPlacement,
     desktopKeyPlacement: DesktopKeyPlacement,
     minButtonWidth: Int,
@@ -3854,6 +4240,7 @@ private fun ToolbarSimpleEditor(
     onAdvancedMode: () -> Unit,
     onNavBlockModeChange: (NavBlockMode) -> Unit,
     onUniformGridChange: (Boolean) -> Unit,
+    onHapticFeedbackChange: (Boolean) -> Unit,
     onEditControlsPlacementChange: (EditModeControlsPlacement) -> Unit,
     onDesktopKeyPlacementChange: (DesktopKeyPlacement) -> Unit,
 ) {
@@ -3964,6 +4351,28 @@ private fun ToolbarSimpleEditor(
                     Switch(
                         checked = uniformGrid,
                         onCheckedChange = onUniformGridChange,
+                    )
+                }
+
+                // Subtle KEYBOARD_TAP haptic feedback on toolbar key taps (#900).
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.settings_toolbar_haptic_feedback),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            stringResource(R.string.settings_toolbar_haptic_feedback_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = hapticFeedback,
+                        onCheckedChange = onHapticFeedbackChange,
                     )
                 }
 

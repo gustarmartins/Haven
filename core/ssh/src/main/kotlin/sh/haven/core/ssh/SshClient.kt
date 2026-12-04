@@ -89,6 +89,29 @@ class SshClient : SshConnection {
     var tunnelPeerAddress: String? = null
         private set
 
+    /**
+     * True when the last successful [connect]/[connectBlocking] only got
+     * through by appending the SHA-1 `ssh-rsa` host key algorithm after a
+     * negotiation failure — see [LegacyHostKeyFallback]. Callers surface this
+     * as a warning so the weakened algorithm is visible rather than silent.
+     */
+    @Volatile
+    override var usedLegacyHostKeyFallback: Boolean = false
+        private set
+
+    @Volatile
+    override var negotiatedCrypto: SshNegotiatedCrypto? = null
+        private set
+
+    /**
+     * The `server_host_key` proposal the session was using when its last
+     * connect attempt failed, so [legacyRetryProposal] can extend exactly the
+     * list the user configured instead of guessing at JSch's defaults.
+     * Captured in [connectOnce]'s catch, before the session is torn down.
+     */
+    @Volatile
+    private var failedHostKeyProposal: String? = null
+
     /** Whether the active session should set agent forwarding on newly opened shell/exec channels. */
     private var agentForwardingEnabled = false
 
@@ -127,6 +150,17 @@ class SshClient : SshConnection {
                 // throws once the bound elapses.
                 channel.connect(timeoutMs.toInt())
                 true
+            } catch (_: JSchException) {
+                // RFC 4254 §5.1 (#888): when a live server rejects opening
+                // another channel (e.g. OpenSSH MaxSessions=10 full when 10
+                // tmux tabs share one SshClient), Session.run() decrypts
+                // SSH_MSG_CHANNEL_OPEN_FAILURE, records the positive reason
+                // code in channel.exitStatus, and sets channel.close = true
+                // while sess.isConnected stays true. A stalled/dead socket
+                // times out with exitStatus == -1 and isClosed == false (or
+                // drops sess.isConnected). An authenticated server refusal
+                // proves the transport just completed a round-trip.
+                sess.isConnected && channel.isClosed && channel.exitStatus > 0
             } finally {
                 try { channel.disconnect() } catch (_: Throwable) { /* best effort */ }
             }
@@ -137,28 +171,48 @@ class SshClient : SshConnection {
     private fun flattenAuth(m: ConnectionConfig.AuthMethod): List<ConnectionConfig.AuthMethod> =
         if (m is ConnectionConfig.AuthMethod.Multi) m.methods.flatMap(::flattenAuth) else listOf(m)
 
+    private class AppliedPasswordAuth(
+        val fallbackPassword: CharArray?,
+        val allowMidHandshakePasswordPrompt: Boolean,
+    )
+
     /**
      * Register every credential in [config]'s auth method(s) on [sess]/[jsch],
      * flattening a [ConnectionConfig.AuthMethod.Multi] so a multi-factor chain
      * (`publickey,password`, …) has all its credentials available at once and
-     * JSch can satisfy the server's partial-success sequence. Returns the
-     * password to seed the keyboard-interactive fallback (last Password wins),
-     * or null. Identity names are unique per call so re-adds across reconnects
-     * don't collide in JSch's identity repository. (#166)
+     * JSch can satisfy the server's partial-success sequence.
+     *
+     * When [setSessionPassword] is false (`keyboardInteractivePrompter != null`),
+     * we deliberately keep `sess.setPassword(...)` unset and route the saved
+     * password through [KeyboardInteractiveUserInfo] instead (#892): JSch's
+     * `UserAuthKeyboardInteractive` otherwise auto-stuffs `Session.password`
+     * into any single masked prompt containing `"password:"` (including
+     * `"One-time password:"` OTP prompts, or sending `""` when `Password("")`
+     * was empty). Identity names are unique per call so re-adds across
+     * reconnects don't collide in JSch's identity repository (#166).
      */
-    private fun applyAuthMethods(config: ConnectionConfig, sess: Session): CharArray? {
+    private fun applyAuthMethods(
+        config: ConnectionConfig,
+        sess: Session,
+        setSessionPassword: Boolean,
+    ): AppliedPasswordAuth {
         var fallbackKiPassword: CharArray? = null
+        var hasExplicitPasswordAuth = false
         val flat = flattenAuth(config.authMethod)
         for (auth in flat) {
             when (auth) {
                 is ConnectionConfig.AuthMethod.Multi -> { /* flattened above */ }
                 is ConnectionConfig.AuthMethod.Password -> {
-                    sess.setPassword(charsToUtf8Bytes(auth.password))
-                    // Silently satisfy single-prompt "Password:" KI rounds —
-                    // servers that route the password through the
-                    // keyboard-interactive channel shouldn't make the user
-                    // retype a saved password.
-                    fallbackKiPassword = auth.password
+                    hasExplicitPasswordAuth = true
+                    if (setSessionPassword) {
+                        sess.setPassword(charsToUtf8Bytes(auth.password))
+                    }
+                    // Silently satisfy single-prompt "Password:" KI rounds and
+                    // UserAuthPassword only when a non-empty password is stored
+                    // (#892: empty Password("") must prompt, not send "").
+                    if (auth.password.isNotEmpty()) {
+                        fallbackKiPassword = auth.password
+                    }
                 }
                 is ConnectionConfig.AuthMethod.PrivateKey -> {
                     // Pass the OpenSSH cert (when present) as the third
@@ -212,7 +266,11 @@ class SshClient : SshConnection {
             sess,
             deferAnyKeyDetection = anyHardwareKeyDetectionShouldDefer(flat),
         )
-        return fallbackKiPassword
+        return AppliedPasswordAuth(
+            fallbackPassword = fallbackKiPassword,
+            allowMidHandshakePasswordPrompt = hasExplicitPasswordAuth &&
+                (fallbackKiPassword == null || flat.size > 1),
+        )
     }
 
     /**
@@ -438,7 +496,77 @@ class SshClient : SshConnection {
         confirmOtp: Boolean,
         preConnect: (suspend () -> Unit)?,
         trustedHostCaKeys: List<String>,
+        hostKeyGate: (suspend (KnownHostEntry) -> Unit)?,
     ): KnownHostEntry? = withContext(Dispatchers.IO) {
+        usedLegacyHostKeyFallback = false
+        failedHostKeyProposal = null
+        try {
+            connectOnce(
+                config = config,
+                connectTimeoutMs = connectTimeoutMs,
+                proxy = proxy,
+                keyboardInteractivePrompter = keyboardInteractivePrompter,
+                totpCodeProvider = totpCodeProvider,
+                confirmOtp = confirmOtp,
+                preConnect = preConnect,
+                trustedHostCaKeys = trustedHostCaKeys,
+                hostKeyGate = hostKeyGate,
+                extraHostKeyAlgorithms = null,
+            )
+        } catch (e: JSchException) {
+            // A server that offers only the SHA-1 ssh-rsa host key makes the
+            // first attempt fail before authentication. Retry once with that
+            // algorithm appended — see LegacyHostKeyFallback.
+            val retry = legacyRetryProposal(config, e)
+                ?: throw e
+            connectOnce(
+                config = config,
+                connectTimeoutMs = connectTimeoutMs,
+                proxy = proxy,
+                keyboardInteractivePrompter = keyboardInteractivePrompter,
+                totpCodeProvider = totpCodeProvider,
+                confirmOtp = confirmOtp,
+                preConnect = preConnect,
+                trustedHostCaKeys = trustedHostCaKeys,
+                hostKeyGate = hostKeyGate,
+                extraHostKeyAlgorithms = retry,
+            )
+        }
+    }
+
+    /**
+     * The `server_host_key` value to retry with, or null when this failure
+     * should surface as-is. Reads the session's live proposal so user SSH
+     * Options that already narrowed or widened the list are respected.
+     */
+    private fun legacyRetryProposal(config: ConnectionConfig, e: JSchException): String? {
+        if (!LegacyHostKeyFallback.isEnabled(config.sshOptions)) return null
+        // Captured inside connectOnce's catch, before the session was torn down.
+        val current = failedHostKeyProposal
+        val proposal = LegacyHostKeyFallback.retryProposal(e, current) ?: return null
+        Log.i(TAG, "Host key negotiation failed; retrying with legacy ssh-rsa appended")
+        verboseLogger?.logInfo("[haven/legacy-host-key] retrying with server_host_key=$proposal")
+        usedLegacyHostKeyFallback = true
+        return proposal
+    }
+
+    /**
+     * One connect attempt. [extraHostKeyAlgorithms] is the full
+     * `server_host_key` proposal to force, or null to use the session default
+     * plus whatever user SSH Options set.
+     */
+    private suspend fun connectOnce(
+        config: ConnectionConfig,
+        connectTimeoutMs: Int,
+        proxy: HavenProxy?,
+        keyboardInteractivePrompter: KeyboardInteractivePrompter?,
+        totpCodeProvider: (() -> String)?,
+        confirmOtp: Boolean,
+        preConnect: (suspend () -> Unit)?,
+        trustedHostCaKeys: List<String>,
+        hostKeyGate: (suspend (KnownHostEntry) -> Unit)?,
+        extraHostKeyAlgorithms: String?,
+    ): KnownHostEntry? {
         disconnect()
         hostVerifiedByCa = false
         verboseLogger?.let { jsch.setInstanceLogger(it) }
@@ -486,28 +614,42 @@ class SshClient : SshConnection {
             )
             sess.setSocketFactory(BoundSocketFactory(it, connectTimeoutMs))
         }
-        // Accept any key at the JSch level; we verify post-connect ourselves (TOFU)
-        sess.setConfig("StrictHostKeyChecking", "no")
+        // When a pre-auth hostKeyGate is supplied (every production path),
+        // enforce StrictHostKeyChecking=yes so JSch runs checkHost() before
+        // sending any SSH_MSG_USERAUTH_REQUEST packets. When omitted (standalone
+        // channel/exec contract tests), keep permissive capture.
+        sess.setConfig("StrictHostKeyChecking", if (hostKeyGate != null) "yes" else "no")
         // #133: trusted host-CA keys activate JSch's native OpenSSH host-
         // certificate verification. A CA-signed host cert that validates makes
-        // TOFU unnecessary (connect returns null); anything else falls back to
-        // the stripped key and the usual TOFU flow.
-        val caRepo = installHostCaRepository(sess, trustedHostCaKeys)
+        // TOFU unnecessary (connect returns null); anything else runs through
+        // TrustedCaHostKeyRepository.check() during KEX before UserAuth begins.
+        val caRepo = installHostCaRepository(
+            sess = sess,
+            host = config.host,
+            port = config.port,
+            trustedHostCaKeys = trustedHostCaKeys,
+            onHostKey = hostKeyGate?.let { gate -> { entry -> runBlocking { gate(entry) } } },
+        )
         // Disable GSSAPI auth — it causes multi-second timeouts on most servers
         sess.setConfig("PreferredAuthentications", "publickey,keyboard-interactive,password")
         sess.serverAliveInterval = 15_000
         sess.serverAliveCountMax = 3
 
-        val fallbackKiPassword: CharArray? = applyAuthMethods(config, sess)
+        val passwordAuth = applyAuthMethods(
+            config = config,
+            sess = sess,
+            setSessionPassword = keyboardInteractivePrompter == null,
+        )
 
         var timeoutExtendedForBanner = false
         if (keyboardInteractivePrompter != null) {
             sess.userInfo = KeyboardInteractiveUserInfo(
                 destination = "${config.username}@${config.host}:${config.port}",
                 prompter = keyboardInteractivePrompter,
-                fallbackPassword = fallbackKiPassword,
+                fallbackPassword = passwordAuth.fallbackPassword,
                 totpCodeProvider = totpCodeProvider,
                 autoSubmit = !confirmOtp,
+                allowPasswordPrompt = totpCodeProvider != null || passwordAuth.allowMidHandshakePasswordPrompt,
                 onBanner = { banner ->
                     Log.i(TAG, "SSH auth banner (${LogRedact.host(config.host, config.port)}): $banner")
                     verboseLogger?.logInfo("[haven/auth-banner] $banner")
@@ -533,6 +675,9 @@ class SshClient : SshConnection {
         // translates OpenSSH directive names (KexAlgorithms, Ciphers, …)
         // to JSch's internal keys and handles +/-/^ list prefixes — see #155.
         SshOptionsApplier.apply(sess, config.sshOptions)
+        // Legacy retry: applied after user options so it wins, and only on the
+        // second attempt (null otherwise).
+        extraHostKeyAlgorithms?.let { sess.setConfig("server_host_key", it) }
 
         // Port-knock hook (when configured): runs after socket params are set
         // but before JSch opens the TCP connection. Throwing here aborts the
@@ -549,6 +694,7 @@ class SshClient : SshConnection {
             }
             timing.mark("handshake")
             tunnelPeerAddress = proxy?.tunnelPeerAddress
+            negotiatedCrypto = captureNegotiatedCrypto(sess)
             Log.i(TAG, "connect timing: ${timing.summary()}")
         } catch (e: JSchException) {
             // Logged on the failure path too: a connect that times out is
@@ -559,6 +705,10 @@ class SshClient : SshConnection {
             // signal for whether the peer ever sent its identification string,
             // and it throws rather than returning null when it didn't (#557).
             val serverBanner = runCatching { sess.serverVersion }.getOrNull()
+            // Capture the host key proposal this attempt used, so a legacy
+            // retry extends the user's list rather than JSch's defaults.
+            failedHostKeyProposal =
+                runCatching { sess.getConfig("server_host_key") }.getOrNull()
             // A proxied connect that timed out waiting for the target's first
             // byte fails here as a generic "session is down" — the channel was
             // torn down under JSch to unblock it. Say what actually happened
@@ -568,15 +718,19 @@ class SshClient : SshConnection {
                 try { sess.disconnect() } catch (_: Throwable) { /* best effort */ }
                 throw JSchException(jump.timeoutMessage(connectTimeoutMs), e)
             }
+            caRepo?.rejectionError?.let { rejected ->
+                try { sess.disconnect() } catch (_: Throwable) { /* best effort */ }
+                throw rejected
+            }
             // KEX may have completed before the auth step failed — e.g. encrypted
             // keys tried with null passphrase, MaxAuthTries tripped, or wrong
-            // remembered password. In that case JSch already has the server's
-            // host key, and the caller needs it to drive TOFU verification so
-            // the user sees a fingerprint prompt on first contact instead of
-            // just an opaque "Auth fail" error. See GlassOnTin/Haven#75 follow-up.
+            // remembered password. When no pre-auth gate already ran during KEX,
+            // surface the captured host key so the caller can drive TOFU.
             val capturedHostKey = tryExtractHostKey(sess, config.host, config.port)
             try { sess.disconnect() } catch (_: Throwable) { /* best effort */ }
-            if (capturedHostKey != null) throw HostKeyAuthFailure(capturedHostKey, e)
+            if (capturedHostKey != null && caRepo?.approvedByGate != true) {
+                throw HostKeyAuthFailure(capturedHostKey, e)
+            }
             // "Read timed out" and "socket is not established" are opposite
             // diagnoses wearing similar words; say which one this was, and
             // against which address (#557).
@@ -597,7 +751,7 @@ class SshClient : SshConnection {
         }
         session = sess
         registerAgentIdentities(config)
-        extractHostKey(sess, config.host, config.port, caRepo)
+        return extractHostKey(sess, config.host, config.port, caRepo)
     }
 
     /**
@@ -692,7 +846,16 @@ class SshClient : SshConnection {
         val stdout = channel.inputStream
         val stderr = channel.errStream
 
-        channel.connect()
+        try {
+            channel.connect()
+        } catch (e: JSchException) {
+            val rejectedByLiveServer = sess.isConnected && channel.isClosed && channel.exitStatus > 0
+            runCatching { channel.disconnect() }
+            if (rejectedByLiveServer) {
+                throw SshChannelOpenRejectedException(channel.exitStatus, e)
+            }
+            throw e
+        }
 
         val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
         // Drain stdout and stderr concurrently. JSch delivers both channels on
@@ -757,6 +920,53 @@ class SshClient : SshConnection {
         confirmOtp: Boolean,
         preConnect: (() -> Unit)?,
         trustedHostCaKeys: List<String>,
+        hostKeyGate: ((KnownHostEntry) -> Unit)?,
+    ): KnownHostEntry? {
+        usedLegacyHostKeyFallback = false
+        failedHostKeyProposal = null
+        try {
+            return connectBlockingOnce(
+                config = config,
+                connectTimeoutMs = connectTimeoutMs,
+                proxy = proxy,
+                keyboardInteractivePrompter = keyboardInteractivePrompter,
+                totpCodeProvider = totpCodeProvider,
+                confirmOtp = confirmOtp,
+                preConnect = preConnect,
+                trustedHostCaKeys = trustedHostCaKeys,
+                hostKeyGate = hostKeyGate,
+                extraHostKeyAlgorithms = null,
+            )
+        } catch (e: JSchException) {
+            // Mirror of the async connect() path — see LegacyHostKeyFallback.
+            val retry = legacyRetryProposal(config, e) ?: throw e
+            return connectBlockingOnce(
+                config = config,
+                connectTimeoutMs = connectTimeoutMs,
+                proxy = proxy,
+                keyboardInteractivePrompter = keyboardInteractivePrompter,
+                totpCodeProvider = totpCodeProvider,
+                confirmOtp = confirmOtp,
+                preConnect = preConnect,
+                trustedHostCaKeys = trustedHostCaKeys,
+                hostKeyGate = hostKeyGate,
+                extraHostKeyAlgorithms = retry,
+            )
+        }
+    }
+
+    /** One blocking connect attempt; [extraHostKeyAlgorithms] as in [connectOnce]. */
+    private fun connectBlockingOnce(
+        config: ConnectionConfig,
+        connectTimeoutMs: Int,
+        proxy: HavenProxy?,
+        keyboardInteractivePrompter: KeyboardInteractivePrompter?,
+        totpCodeProvider: (() -> String)?,
+        confirmOtp: Boolean,
+        preConnect: (() -> Unit)?,
+        trustedHostCaKeys: List<String>,
+        hostKeyGate: ((KnownHostEntry) -> Unit)?,
+        extraHostKeyAlgorithms: String?,
     ): KnownHostEntry? {
         disconnect()
         hostVerifiedByCa = false
@@ -805,22 +1015,33 @@ class SshClient : SshConnection {
             )
             sess.setSocketFactory(BoundSocketFactory(it, connectTimeoutMs))
         }
-        sess.setConfig("StrictHostKeyChecking", "no")
-        val caRepo = installHostCaRepository(sess, trustedHostCaKeys)
+        sess.setConfig("StrictHostKeyChecking", if (hostKeyGate != null) "yes" else "no")
+        val caRepo = installHostCaRepository(
+            sess = sess,
+            host = config.host,
+            port = config.port,
+            trustedHostCaKeys = trustedHostCaKeys,
+            onHostKey = hostKeyGate,
+        )
         sess.setConfig("PreferredAuthentications", "publickey,keyboard-interactive,password")
         sess.serverAliveInterval = 15_000
         sess.serverAliveCountMax = 3
 
-        val fallbackKiPassword: CharArray? = applyAuthMethods(config, sess)
+        val passwordAuth = applyAuthMethods(
+            config = config,
+            sess = sess,
+            setSessionPassword = keyboardInteractivePrompter == null,
+        )
 
         var timeoutExtendedForBanner = false
         if (keyboardInteractivePrompter != null) {
             sess.userInfo = KeyboardInteractiveUserInfo(
                 destination = "${config.username}@${config.host}:${config.port}",
                 prompter = keyboardInteractivePrompter,
-                fallbackPassword = fallbackKiPassword,
+                fallbackPassword = passwordAuth.fallbackPassword,
                 totpCodeProvider = totpCodeProvider,
                 autoSubmit = !confirmOtp,
+                allowPasswordPrompt = totpCodeProvider != null || passwordAuth.allowMidHandshakePasswordPrompt,
                 onBanner = { banner ->
                     Log.i(TAG, "SSH auth banner (${LogRedact.host(config.host, config.port)}): $banner")
                     verboseLogger?.logInfo("[haven/auth-banner] $banner")
@@ -837,6 +1058,8 @@ class SshClient : SshConnection {
         }
 
         SshOptionsApplier.apply(sess, config.sshOptions)
+        // Legacy retry: see the mirror in connectOnce.
+        extraHostKeyAlgorithms?.let { sess.setConfig("server_host_key", it) }
 
         // See [connect] for the rationale on hook placement.
         timing.mark("setup")
@@ -851,6 +1074,7 @@ class SshClient : SshConnection {
             }
             timing.mark("handshake")
             tunnelPeerAddress = proxy?.tunnelPeerAddress
+            negotiatedCrypto = captureNegotiatedCrypto(sess)
             Log.i(TAG, "connect timing: ${timing.summary()}")
         } catch (e: JSchException) {
             timing.mark("handshake")
@@ -859,15 +1083,25 @@ class SshClient : SshConnection {
             // signal for whether the peer ever sent its identification string,
             // and it throws rather than returning null when it didn't (#557).
             val serverBanner = runCatching { sess.serverVersion }.getOrNull()
+            // Capture the host key proposal this attempt used, so a legacy
+            // retry extends the user's list rather than JSch's defaults.
+            failedHostKeyProposal =
+                runCatching { sess.getConfig("server_host_key") }.getOrNull()
             // Mirror of the async connect() path — see the comments there.
             val jump = (proxy?.jschProxy as? ProxyJump)
             if (jump?.timedOut == true) {
                 try { sess.disconnect() } catch (_: Throwable) { /* best effort */ }
                 throw JSchException(jump.timeoutMessage(connectTimeoutMs), e)
             }
+            caRepo?.rejectionError?.let { rejected ->
+                try { sess.disconnect() } catch (_: Throwable) { /* best effort */ }
+                throw rejected
+            }
             val capturedHostKey = tryExtractHostKey(sess, config.host, config.port)
             try { sess.disconnect() } catch (_: Throwable) { /* best effort */ }
-            if (capturedHostKey != null) throw HostKeyAuthFailure(capturedHostKey, e)
+            if (capturedHostKey != null && caRepo?.approvedByGate != true) {
+                throw HostKeyAuthFailure(capturedHostKey, e)
+            }
             // "Read timed out" and "socket is not established" are opposite
             // diagnoses wearing similar words; say which one this was, and
             // against which address (#557).
@@ -1106,13 +1340,24 @@ class SshClient : SshConnection {
      */
     private fun installHostCaRepository(
         sess: Session,
+        host: String,
+        port: Int,
         trustedHostCaKeys: List<String>,
+        onHostKey: ((KnownHostEntry) -> Unit)? = null,
     ): TrustedCaHostKeyRepository? {
-        if (trustedHostCaKeys.isEmpty()) return null
-        val repo = TrustedCaHostKeyRepository(trustedHostCaKeys)
-        if (repo.caCount == 0) return null
+        if (trustedHostCaKeys.isEmpty() && onHostKey == null) return null
+        val repo = TrustedCaHostKeyRepository(
+            caPublicKeys = trustedHostCaKeys,
+            hostname = host,
+            port = port,
+            sessionHostKeyProvider = { sess.hostKey },
+            onHostKey = onHostKey,
+        )
+        if (repo.caCount == 0 && onHostKey == null) return null
         sess.setHostKeyRepository(repo)
-        diag("host-CA verification active: ${repo.caCount} trusted CA(s)")
+        if (repo.caCount > 0) {
+            diag("host-CA verification active: ${repo.caCount} trusted CA(s)")
+        }
         return repo
     }
 
@@ -1370,7 +1615,9 @@ class SshClient : SshConnection {
                     " (no A record / IPv4 address found, IPv4-only enabled)"
                 ConnectionConfig.AddressFamily.IPV6_ONLY ->
                     " (no AAAA record / IPv6 address found, IPv6-only enabled)"
-                ConnectionConfig.AddressFamily.AUTO -> ""
+                ConnectionConfig.AddressFamily.AUTO,
+                ConnectionConfig.AddressFamily.IPV6_PREFERRED,
+                ConnectionConfig.AddressFamily.IPV4_PREFERRED -> ""
             }
             throw java.net.UnknownHostException("Could not resolve hostname: $hostname$why")
         }
@@ -1404,6 +1651,13 @@ class SshClient : SshConnection {
                     addresses.firstOrNull { it is java.net.Inet6Address }?.hostAddress
                 ConnectionConfig.AddressFamily.AUTO ->
                     selectAutoAddress(addresses) { addr -> probeTcp(addr, port) }?.hostAddress
+                // Prefer-not-force (#855): order the preferred family first, then
+                // run the same reachability selection as AUTO, so a preferred but
+                // unreachable address falls back to the other family.
+                ConnectionConfig.AddressFamily.IPV6_PREFERRED ->
+                    selectPreferredAddress(addresses, preferIpv6 = true) { addr -> probeTcp(addr, port) }?.hostAddress
+                ConnectionConfig.AddressFamily.IPV4_PREFERRED ->
+                    selectPreferredAddress(addresses, preferIpv6 = false) { addr -> probeTcp(addr, port) }?.hostAddress
             }
         }
 
@@ -1429,6 +1683,23 @@ class SshClient : SshConnection {
             }
             Log.w(TAG, "No address answered a connect probe; falling back to the first")
             return candidates.first()
+        }
+
+        /**
+         * Prefer-not-force address selection (#855). Stably orders the preferred
+         * family first (preserving DNS order within each family), then runs the
+         * same reachability selection as [selectAutoAddress]: a preferred but
+         * unreachable address falls back to a reachable one of the other family.
+         */
+        internal fun selectPreferredAddress(
+            candidates: List<InetAddress>,
+            preferIpv6: Boolean,
+            probe: (InetAddress) -> Boolean,
+        ): InetAddress? {
+            val ordered = candidates.sortedByDescending {
+                if (preferIpv6) it is java.net.Inet6Address else it is java.net.Inet4Address
+            }
+            return selectAutoAddress(ordered, probe)
         }
 
         /** Can this address complete a TCP handshake on [port] within the budget? */
@@ -1545,6 +1816,18 @@ class SshClient : SshConnection {
             }
             return null
         }
+
+        private fun captureNegotiatedCrypto(sess: Session): SshNegotiatedCrypto =
+            SshNegotiatedCrypto(
+                kexAlgorithm = runCatching { sess.kexAlgorithm }.getOrNull(),
+                hostKeyAlgorithm = runCatching { sess.serverHostKeyAlgorithm }.getOrNull(),
+                cipherC2s = runCatching { sess.cipherAlgorithmC2S }.getOrNull(),
+                cipherS2c = runCatching { sess.cipherAlgorithmS2C }.getOrNull(),
+                macC2s = runCatching { sess.macAlgorithmC2S }.getOrNull(),
+                macS2c = runCatching { sess.macAlgorithmS2C }.getOrNull(),
+                strictKex = runCatching { sess.isStrictKex }.getOrDefault(false),
+                serverVersion = runCatching { sess.serverVersion }.getOrNull(),
+            )
 
         private fun skipDnsName(buf: ByteBuffer) {
             while (buf.hasRemaining()) {

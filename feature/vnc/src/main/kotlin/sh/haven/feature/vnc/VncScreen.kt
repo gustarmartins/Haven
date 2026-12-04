@@ -1,6 +1,7 @@
 package sh.haven.feature.vnc
 
 import android.graphics.Bitmap
+import sh.haven.core.ui.findWindow
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -98,6 +99,7 @@ import kotlinx.coroutines.flow.StateFlow
 import sh.haven.core.data.preferences.ToolbarLayout
 import sh.haven.core.ui.CursorOverlay
 import sh.haven.core.ui.DesktopOrientationMode
+import sh.haven.core.ui.PhysicalDeadKeyComposer
 import sh.haven.core.ui.RemoteDesktopCameraFollowEffect
 import sh.haven.core.ui.RemoteDesktopImeField
 import sh.haven.core.ui.RemoteDesktopViewport
@@ -107,6 +109,7 @@ import sh.haven.core.ui.RemoteTrackpadSensitivityDialog
 import sh.haven.core.ui.rememberRemoteDesktopViewportState
 import sh.haven.core.vnc.protocol.AuthenticationFailedException
 import sh.haven.core.vnc.protocol.HandshakingFailedException
+import sh.haven.core.vnc.protocol.VncAuthMethod
 import sh.haven.core.vnc.protocol.VncException
 import sh.haven.feature.vnc.R
 
@@ -123,6 +126,7 @@ fun VncSessionContent(
     toolbarLayout: ToolbarLayout = ToolbarLayout.DEFAULT,
     navBlockMode: sh.haven.core.data.preferences.NavBlockMode = sh.haven.core.data.preferences.NavBlockMode.ALIGNED,
     toolbarUniformGrid: Boolean = false,
+    toolbarHapticFeedback: Boolean = true,
     toolbarMinKeyWidth: Int = 0,
     toolbarKeyScale: Float = 1f,
     editModeControlsPlacement: sh.haven.core.data.preferences.EditModeControlsPlacement = sh.haven.core.data.preferences.EditModeControlsPlacement.LEFT,
@@ -209,7 +213,7 @@ fun VncSessionContent(
     var localFullscreen by rememberSaveable { mutableStateOf(false) }
     val fullscreen = fullscreenOverride ?: localFullscreen
     val view = LocalView.current
-    val window = (view.context as? android.app.Activity)?.window
+    val window = view.context.findWindow()
 
     LaunchedEffect(fullscreen) {
         if (fullscreenOverride != null) return@LaunchedEffect
@@ -254,6 +258,7 @@ fun VncSessionContent(
             toolbarLayout = toolbarLayout,
             navBlockMode = navBlockMode,
             toolbarUniformGrid = toolbarUniformGrid,
+            toolbarHapticFeedback = toolbarHapticFeedback,
             toolbarMinKeyWidth = toolbarMinKeyWidth,
             toolbarKeyScale = toolbarKeyScale,
             editModeControlsPlacement = editModeControlsPlacement,
@@ -430,6 +435,7 @@ private fun VncViewer(
     toolbarLayout: ToolbarLayout = ToolbarLayout.DEFAULT,
     navBlockMode: sh.haven.core.data.preferences.NavBlockMode = sh.haven.core.data.preferences.NavBlockMode.ALIGNED,
     toolbarUniformGrid: Boolean = false,
+    toolbarHapticFeedback: Boolean = true,
     toolbarMinKeyWidth: Int = 0,
     toolbarKeyScale: Float = 1f,
     editModeControlsPlacement: sh.haven.core.data.preferences.EditModeControlsPlacement = sh.haven.core.data.preferences.EditModeControlsPlacement.LEFT,
@@ -528,7 +534,9 @@ private fun VncViewer(
     // Desktop only: two-finger drag = viewport pan (false) vs remote
     // scroll-wheel (true). Pinch always zooms. Toolbar toggle (#286 —
     // 3-finger gestures are unreliable on OnePlus/OxygenOS).
-    var twoFingerScroll by rememberSaveable { mutableStateOf(false) }
+    // Remembered across sessions when the host provides the preference.
+    val twoFingerScrollPref = sh.haven.core.ui.LocalRemoteTwoFingerScroll.current
+    var twoFingerScroll by rememberSaveable { mutableStateOf(twoFingerScrollPref?.initial ?: false) }
     // 3-finger fullscreen output-scale gesture (app windows): accumulates the
     // pinch and pushes quantized scale changes to the live cage via onChangeScale.
     var outputScale by remember { mutableFloatStateOf(currentScale) }
@@ -611,7 +619,7 @@ private fun VncViewer(
     val hardwareKeyFocus = remember { FocusRequester() }
     var canvasFocused by remember { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
-    val pressedHardwareKeySyms = remember { mutableMapOf<Key, Int>() }
+    val hardwareKeyDispatcher = remember { VncHardwareKeyDispatcher() }
     val handleHardwareKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
         if (fieldFocused) {
             // Soft keyboard attached: the field's own onPreviewKeyEvent /
@@ -621,40 +629,38 @@ private fun VncViewer(
             val native = event.nativeKeyEvent
             val shiftHeld = shiftActive ||
                 (native.metaState and AndroidKeyEvent.META_SHIFT_MASK) != 0
-            // Strip Ctrl/Alt/Meta when querying getUnicodeChar so Ctrl+C still
-            // resolves to 'c' while XK_CONTROL_L is held on the wire (#774).
-            val charMeta = (native.metaState and (
-                AndroidKeyEvent.META_CTRL_MASK or
-                    AndroidKeyEvent.META_ALT_MASK or
-                    AndroidKeyEvent.META_META_MASK
-                ).inv()) or (if (shiftActive) AndroidKeyEvent.META_SHIFT_ON else 0)
-            val resolvedKeySym = hardwareKeyEventToKeySym(
-                key = event.key,
-                unicodeChar = native.getUnicodeChar(charMeta),
-                shiftHeld = shiftHeld,
-            )
+            // Preserve AltGr (right Alt without Ctrl/Meta/left-Alt) so non-US
+            // layouts resolve AltGr symbols and dead keys (#759), while still
+            // stripping Ctrl/left-Alt/Meta so Ctrl+C resolves to 'c' (#774).
+            val hasAltGr = (native.metaState and AndroidKeyEvent.META_ALT_RIGHT_ON) != 0 &&
+                (native.metaState and AndroidKeyEvent.META_ALT_LEFT_ON) == 0 &&
+                !ctrlActive && !altActive && !superActive &&
+                (native.metaState and (AndroidKeyEvent.META_CTRL_MASK or AndroidKeyEvent.META_META_MASK)) == 0
+            val stripMask = AndroidKeyEvent.META_CTRL_MASK or
+                AndroidKeyEvent.META_META_MASK or
+                (if (hasAltGr) 0 else AndroidKeyEvent.META_ALT_MASK)
+            val charMeta = (native.metaState and stripMask.inv()) or
+                (if (shiftActive) AndroidKeyEvent.META_SHIFT_ON else 0)
+            val hasChordModifier = ctrlActive || altActive || superActive ||
+                (native.metaState and (AndroidKeyEvent.META_CTRL_MASK or AndroidKeyEvent.META_META_MASK)) != 0 ||
+                ((native.metaState and AndroidKeyEvent.META_ALT_MASK) != 0 && !hasAltGr)
+            val unicodeChar = native.getUnicodeChar(charMeta)
             when (event.type) {
-                KeyEventType.KeyDown -> {
-                    if (resolvedKeySym != null) {
-                        pressedHardwareKeySyms[event.key] = resolvedKeySym
-                        onKeyDown(resolvedKeySym)
-                        true
-                    } else {
-                        false
-                    }
-                }
-                KeyEventType.KeyUp -> {
-                    val keySym = pressedHardwareKeySyms.remove(event.key) ?: resolvedKeySym
-                    if (keySym != null) {
-                        onKeyUp(keySym)
-                        if (!isModifierKeySym(keySym)) {
-                            releaseActiveModifiers()
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
+                KeyEventType.KeyDown -> hardwareKeyDispatcher.onKeyDown(
+                    key = event.key,
+                    unicodeChar = unicodeChar,
+                    shiftHeld = shiftHeld,
+                    hasChordModifier = hasChordModifier,
+                    onKeyDown = onKeyDown,
+                    onKeyUp = onKeyUp,
+                )
+                KeyEventType.KeyUp -> hardwareKeyDispatcher.onKeyUp(
+                    key = event.key,
+                    unicodeChar = unicodeChar,
+                    shiftHeld = shiftHeld,
+                    onKeyUp = onKeyUp,
+                    releaseActiveModifiers = releaseActiveModifiers,
+                )
                 else -> false
             }
         }
@@ -997,6 +1003,7 @@ private fun VncViewer(
                 layout = toolbarLayout,
                 navBlockMode = navBlockMode,
                 uniformGrid = toolbarUniformGrid,
+                hapticFeedback = toolbarHapticFeedback,
                 editModeControlsPlacement = editModeControlsPlacement,
                 minKeyWidth = toolbarMinKeyWidth.dp,
                 keyScale = toolbarKeyScale,
@@ -1095,7 +1102,10 @@ private fun VncViewer(
                         twoFingerScroll = twoFingerScroll,
                         scrollOnDescription = stringResource(R.string.vnc_cd_two_finger_scroll_on),
                         viewportDescription = stringResource(R.string.vnc_cd_two_finger_viewport),
-                    ) { twoFingerScroll = !twoFingerScroll }
+                    ) {
+                        twoFingerScroll = !twoFingerScroll
+                        twoFingerScrollPref?.onChange?.invoke(twoFingerScroll)
+                    }
                 }
                 if (externalDisplay.hasExternalDisplay) {
                     sh.haven.core.ui.ExternalDisplayToggle(externalDisplay.isProjecting) {
@@ -1273,7 +1283,10 @@ private fun VncViewer(
                             twoFingerScroll = twoFingerScroll,
                             scrollOnDescription = stringResource(R.string.vnc_cd_two_finger_scroll_on),
                             viewportDescription = stringResource(R.string.vnc_cd_two_finger_viewport),
-                        ) { twoFingerScroll = !twoFingerScroll }
+                        ) {
+                        twoFingerScroll = !twoFingerScroll
+                        twoFingerScrollPref?.onChange?.invoke(twoFingerScroll)
+                    }
                     }
                     if (externalDisplay.hasExternalDisplay) {
                         sh.haven.core.ui.ExternalDisplayToggle(externalDisplay.isProjecting) {
@@ -1565,12 +1578,13 @@ private const val XK_F12 = 0xffc9
 internal fun diffImeCommit(oldText: String, newText: String): Pair<String?, Int> =
     sh.haven.core.ui.diffRemoteImeCommit(oldText, newText)
 
-/** Convert a printable character to its X11 KeySym. */
-fun charToKeySym(ch: Char): Int = when (ch) {
-    '\n', '\r' -> XK_RETURN
-    '\t' -> XK_TAB
-    '\b' -> XK_BACKSPACE
-    else -> ch.code // Latin-1 characters map directly to Unicode code point
+/** Convert a printable BMP character to its X11 RFB KeySym. */
+fun charToKeySym(ch: Char): Int = when (val code = ch.code) {
+    '\n'.code, '\r'.code -> XK_RETURN
+    '\t'.code -> XK_TAB
+    '\b'.code -> XK_BACKSPACE
+    in 0x0100..0xffff -> 0x01000000 or code
+    else -> code // ASCII and Latin-1 (0x20..0xff) map 1:1 to Unicode code point
 }
 
 /**
@@ -1621,8 +1635,106 @@ internal fun hardwareKeyEventToKeySym(
     shiftHeld: Boolean = false,
 ): Int? {
     androidKeyToKeySym(key)?.let { return it }
+    if ((unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT) != 0) {
+        return null
+    }
     unicodeToKeySym(unicodeChar)?.let { return it }
     return androidPrintableKeyToKeySym(key, shiftHeld)
+}
+
+/**
+ * Stateful physical-keyboard dispatcher for [VncSessionContent] (#759, #774).
+ *
+ * Composes dead keys (`COMBINING_ACCENT < 0` and standalone dead accents) via
+ * [PhysicalDeadKeyComposer] instead of falling back to the US QWERTY symbol on
+ * [androidPrintableKeyToKeySym], while tracking pressed KeySyms per physical
+ * [Key] so [onKeyUp] releases the exact KeySym sent on [onKeyDown].
+ */
+internal class VncHardwareKeyDispatcher {
+    private val deadKeyComposer = PhysicalDeadKeyComposer()
+    private val pressedKeySyms = mutableMapOf<Key, List<Int>>()
+
+    fun onKeyDown(
+        key: Key,
+        unicodeChar: Int,
+        shiftHeld: Boolean,
+        hasChordModifier: Boolean,
+        onKeyDown: (Int) -> Unit,
+        onKeyUp: (Int) -> Unit,
+    ): Boolean {
+        val specialKeySym = androidKeyToKeySym(key)
+        if (specialKeySym != null) {
+            if (!preservesDeadKeyBuffer(specialKeySym)) {
+                deadKeyComposer.clear()
+            }
+            pressedKeySyms[key] = listOf(specialKeySym)
+            onKeyDown(specialKeySym)
+            return true
+        }
+
+        if (!hasChordModifier) {
+            val composed = deadKeyComposer.onUnicodeChar(unicodeChar)
+            if (composed.handled) {
+                if (composed.codePoints.isEmpty()) {
+                    pressedKeySyms[key] = emptyList()
+                    return true
+                }
+                val keySyms = composed.codePoints.mapNotNull { unicodeToKeySym(it) }
+                if (keySyms.isNotEmpty()) {
+                    for (prefixSym in keySyms.dropLast(1)) {
+                        onKeyDown(prefixSym)
+                        onKeyUp(prefixSym)
+                    }
+                    val heldSym = keySyms.last()
+                    pressedKeySyms[key] = listOf(heldSym)
+                    onKeyDown(heldSym)
+                    return true
+                }
+            }
+        } else {
+            deadKeyComposer.clear()
+        }
+
+        val fallbackSym = hardwareKeyEventToKeySym(key, unicodeChar, shiftHeld) ?: return false
+        pressedKeySyms[key] = listOf(fallbackSym)
+        onKeyDown(fallbackSym)
+        return true
+    }
+
+    fun onKeyUp(
+        key: Key,
+        unicodeChar: Int,
+        shiftHeld: Boolean,
+        onKeyUp: (Int) -> Unit,
+        releaseActiveModifiers: () -> Unit,
+    ): Boolean {
+        val recorded = pressedKeySyms.remove(key)
+        if (recorded != null) {
+            if (recorded.isEmpty()) return true
+            for (sym in recorded) {
+                onKeyUp(sym)
+            }
+            if (recorded.any { !isModifierKeySym(it) }) {
+                releaseActiveModifiers()
+            }
+            return true
+        }
+
+        val fallbackSym = hardwareKeyEventToKeySym(key, unicodeChar, shiftHeld) ?: return false
+        onKeyUp(fallbackSym)
+        if (!isModifierKeySym(fallbackSym)) {
+            releaseActiveModifiers()
+        }
+        return true
+    }
+
+    private fun preservesDeadKeyBuffer(keySym: Int): Boolean = when (keySym) {
+        XK_SHIFT_L, XK_SHIFT_R,
+        XK_ALT_R,
+        XK_CAPS_LOCK, XK_NUM_LOCK, XK_SCROLL_LOCK,
+        -> true
+        else -> false
+    }
 }
 
 internal fun androidPrintableKeyToKeySym(key: Key, shiftHeld: Boolean = false): Int? = when (key) {
@@ -1747,6 +1859,40 @@ internal fun androidKeyToKeySym(key: Key): Int? = when (key) {
     else -> null
 }
 
+/** RFB security type 30: Apple Remote Desktop, offered by macOS Screen Sharing. */
+private const val SEC_TYPE_ARD = 30
+
+/**
+ * Troubleshooting text for an auth failure, matched to the credential check
+ * the server actually ran: the 8-character VNC password limit only applies
+ * to classic VncAuth, not to a macOS account login.
+ */
+internal fun authFailureHint(e: AuthenticationFailedException): String = when (e.method) {
+    VncAuthMethod.MACOS_ACCOUNT -> buildString {
+        append("The Mac rejected the account login (Apple Remote Desktop authentication; ")
+        append("the 8-character VNC password limit does not apply).\n")
+        append("Check:\n")
+        append("  - Username is the account's short name (run whoami on the Mac)\n")
+        append("  - Password is that account's login password, not the separate VNC password\n")
+        append("  - System Settings > General > Sharing > Screen Sharing (i) > Allow access for ")
+        append("includes this user (with Remote Management on, the user needs Observe and Control)")
+    }
+    VncAuthMethod.USERNAME_PASSWORD -> buildString {
+        append("The server rejected the username or password (VeNCrypt Plain).\n")
+        append("Check both, and that the server's authentication (e.g. PAM or wayvnc's config) accepts this user.")
+    }
+    VncAuthMethod.VNC_PASSWORD -> buildString {
+        append("Check your VNC password. VNC passwords are limited to 8 characters.\n")
+        if (SEC_TYPE_ARD in e.offeredSecurityTypes) {
+            append("This server is macOS Screen Sharing: set Username to your macOS account ")
+            append("to log in with the account password instead.")
+        } else {
+            append("To reset: vncpasswd ~/.vnc/passwd")
+        }
+    }
+    VncAuthMethod.NONE, VncAuthMethod.UNKNOWN -> "Check the username and password for this connection."
+}
+
 /** Map VNC/network exceptions to user-friendly messages with troubleshooting hints. */
 fun describeVncError(e: Exception, host: String? = null, port: Int? = null): String {
     val portStr = port?.toString() ?: "5900"
@@ -1779,8 +1925,7 @@ fun describeVncError(e: Exception, host: String? = null, port: Int? = null): Str
             val msg = e.message
             if (msg != null && msg != "Authentication failed") append(": $msg")
             append(".\n\n")
-            append("Check your VNC password. VNC passwords are limited to 8 characters.\n")
-            append("To reset: vncpasswd ~/.vnc/passwd")
+            append(authFailureHint(e))
         }
         is HandshakingFailedException -> buildString {
             append("VNC handshake failed: ${e.message}\n\n")

@@ -877,6 +877,10 @@ class SftpViewModel @Inject constructor(
                 val backend = currentFileBackend() ?: throw IllegalStateException("Not connected")
                 backend.writeBytes(entry.path, data)
                 _editorFile.value = EditorFileState.Open(entry.name, entry.path, content)
+                // Edited from the preview: show the saved text when the editor closes.
+                (_markdownPreview.value as? MarkdownPreviewFileState.Open)
+                    ?.takeIf { it.filePath == entry.path }
+                    ?.let { _markdownPreview.value = it.copy(content = content, anchor = null, restoreScroll = false) }
                 _message.value = appContext.getString(R.string.sftp_saved_file, entry.name)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save file from editor", e)
@@ -890,6 +894,156 @@ class SftpViewModel @Inject constructor(
     fun closeEditor() {
         _editorFile.value = EditorFileState.Closed
         editorEntry = null
+    }
+
+    /** Markdown preview overlay state: a `.md` file rendered for reading. */
+    sealed class MarkdownPreviewFileState {
+        data object Closed : MarkdownPreviewFileState()
+        data class Loading(val fileName: String) : MarkdownPreviewFileState()
+        data class Open(
+            val fileName: String,
+            val filePath: String,
+            val content: String,
+            val anchor: String? = null,
+            val restoreScroll: Boolean = false,
+        ) : MarkdownPreviewFileState()
+        data class Error(val fileName: String, val message: String) : MarkdownPreviewFileState()
+    }
+    private val _markdownPreview = MutableStateFlow<MarkdownPreviewFileState>(MarkdownPreviewFileState.Closed)
+    val markdownPreview: StateFlow<MarkdownPreviewFileState> = _markdownPreview.asStateFlow()
+
+    /** One-shot notice shown inside the preview (the browser's snackbar is hidden under it). */
+    private val _markdownPreviewNotice = MutableStateFlow<String?>(null)
+    val markdownPreviewNotice: StateFlow<String?> = _markdownPreviewNotice.asStateFlow()
+    fun dismissMarkdownPreviewNotice() { _markdownPreviewNotice.value = null }
+
+    private var markdownPreviewEntry: SftpEntry? = null
+
+    /** Documents reached by following links, so Back retraces them before closing. */
+    private val markdownPreviewHistory = ArrayDeque<SftpEntry>()
+    private var markdownPreviewJob: Job? = null
+
+    /**
+     * Serialises the preview's reads. A README with a dozen screenshots
+     * would otherwise fire a dozen concurrent reads at one SFTP channel,
+     * which JSch does not tolerate (see [listMutex]).
+     */
+    private val markdownPreviewReadMutex = Mutex()
+
+    fun openMarkdownPreview(entry: SftpEntry) {
+        if (entry.isDirectory) return
+        markdownPreviewHistory.clear()
+        loadMarkdownPreview(entry, anchor = null, restoreScroll = false)
+    }
+
+    private fun loadMarkdownPreview(entry: SftpEntry, anchor: String?, restoreScroll: Boolean) {
+        markdownPreviewEntry = entry
+        markdownPreviewJob?.cancel()
+        _markdownPreview.value = MarkdownPreviewFileState.Loading(entry.name)
+        markdownPreviewJob = viewModelScope.launch {
+            try {
+                val backend = currentFileBackend() ?: throw IllegalStateException("Not connected")
+                val size = if (entry.size > 0L) entry.size else backend.stat(entry.path).size
+                if (size > MARKDOWN_PREVIEW_MAX_BYTES) {
+                    _markdownPreview.value = MarkdownPreviewFileState.Error(
+                        entry.name,
+                        appContext.getString(R.string.sftp_file_too_large_for_preview, formatSizeForMessage(size)),
+                    )
+                    return@launch
+                }
+                val bytes = markdownPreviewReadMutex.withLock { backend.readBytes(entry.path) }
+                _markdownPreview.value = MarkdownPreviewFileState.Open(
+                    fileName = entry.name,
+                    filePath = entry.path,
+                    content = bytes.toString(Charsets.UTF_8),
+                    anchor = anchor,
+                    restoreScroll = restoreScroll,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load file for preview", e)
+                _markdownPreview.value = MarkdownPreviewFileState.Error(entry.name, e.message ?: "Failed to load file")
+            }
+        }
+    }
+
+    /**
+     * Follows a relative link out of the previewed document: another
+     * Markdown file opens in place (Back returns), a folder is shown in the
+     * browser, anything else opens as a tap in the browser would open it.
+     */
+    fun openMarkdownPreviewLink(path: String, anchor: String?) {
+        viewModelScope.launch {
+            val backend = currentFileBackend() ?: return@launch
+            val target = try {
+                backend.stat(path).let { it.copy(path = path, name = it.name.ifEmpty { path.substringAfterLast('/') }) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Preview link target missing: $path", e)
+                _markdownPreviewNotice.value = appContext.getString(R.string.sftp_preview_link_missing, path)
+                return@launch
+            }
+            when {
+                target.isDirectory -> {
+                    closeMarkdownPreview()
+                    navigateTo(target.path)
+                }
+                sh.haven.feature.preview.markdown.MarkdownLinks.isMarkdownFile(target.name) -> {
+                    markdownPreviewEntry?.let { markdownPreviewHistory.addLast(it) }
+                    loadMarkdownPreview(target, anchor, restoreScroll = false)
+                }
+                // The editor opens over the preview, so Back from it returns here.
+                sh.haven.feature.editor.TextMateSupport.scopeForFileName(target.name) != null -> openInEditor(target)
+                else -> openWithExternalApp(target)
+            }
+        }
+    }
+
+    /** Back from the preview: the document the reader came from, or close. */
+    fun markdownPreviewBack() {
+        val previous = markdownPreviewHistory.removeLastOrNull()
+        if (previous == null) {
+            closeMarkdownPreview()
+        } else {
+            loadMarkdownPreview(previous, anchor = null, restoreScroll = true)
+        }
+    }
+
+    fun closeMarkdownPreview() {
+        markdownPreviewJob?.cancel()
+        markdownPreviewJob = null
+        markdownPreviewEntry = null
+        markdownPreviewHistory.clear()
+        _markdownPreviewNotice.value = null
+        _markdownPreview.value = MarkdownPreviewFileState.Closed
+    }
+
+    /** Opens the previewed file in the editor, on top of the preview. */
+    fun editMarkdownPreview() {
+        markdownPreviewEntry?.let { openInEditor(it) }
+    }
+
+    fun openMarkdownPreviewWith() {
+        markdownPreviewEntry?.let { openWithExternalApp(it) }
+    }
+
+    /** Bytes of an image the previewed document references, or null if missing or too large. */
+    suspend fun readMarkdownPreviewImage(path: String): ByteArray? {
+        val backend = currentFileBackend() ?: return null
+        return try {
+            if (backend.stat(path).size > MARKDOWN_PREVIEW_IMAGE_MAX_BYTES) {
+                null
+            } else {
+                markdownPreviewReadMutex.withLock { backend.readBytes(path) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Preview image unavailable: $path", e)
+            null
+        }
     }
 
     /** Image tools overlay state. */
@@ -1137,8 +1291,8 @@ class SftpViewModel @Inject constructor(
             _isSafProfile.value -> BackendType.SAF
             else -> BackendType.SFTP
         }
-        // Open a dedicated SFTP session for copy (separate from browse session)
-        val copySession = if (backendType == BackendType.SFTP) {
+        // Open a dedicated SFTP session for copy only when not explicitly on SCP.
+        val copySession = if (backendType == BackendType.SFTP && _activeTransportLabel.value != "SCP") {
             sessionManager.openSftpSession(profileId)
         } else null
         Log.d(TAG, "copyToClipboard: dedicated copy session=${copySession?.isConnected}")
@@ -1236,7 +1390,7 @@ class SftpViewModel @Inject constructor(
      */
     private fun mimeTypeForName(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
-        android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.let { return it }
+        android.webkit.MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(ext)?.let { return it }
         val media = guessContentType(name)
         return if (media != "application/octet-stream") media else "*/*"
     }
@@ -4080,8 +4234,13 @@ class SftpViewModel @Inject constructor(
      * progress update so the user sees live movement through the batch
      * instead of a long "Preparing..." on the first (often largest) file.
      */
-    private fun beforePasteFile(fileName: String, fileSize: Long = 0, resumeFrom: Long = 0) {
-        val current = pasteFileCount.incrementAndGet()
+    private fun beforePasteFile(
+        fileName: String,
+        fileSize: Long = 0,
+        resumeFrom: Long = 0,
+        advanceCount: Boolean = true,
+    ) {
+        val current = if (advanceCount) pasteFileCount.incrementAndGet() else pasteFileCount.get().coerceAtLeast(1)
         val total = pasteTotalFiles.get()
         val label = if (total > 0) {
             "Uploading $current of $total: $fileName"
@@ -4092,9 +4251,31 @@ class SftpViewModel @Inject constructor(
     }
 
     /**
+     * Resolve the SSH file transport for [profileId] through [transportSelector]
+     * so queued copies respect per-profile SFTP / SCP / AUTO transport settings (#904).
+     * Falls back to an existing/direct SFTP session when the profile row is absent
+     * (e.g. unit-test mocks that stub sessionManager without repository).
+     */
+    private suspend fun resolveSshTransport(
+        profileId: String,
+        fallbackSession: SftpSession? = null,
+    ): sh.haven.feature.sftp.transport.RemoteFileTransport? {
+        val profile = withContext(Dispatchers.IO) { repository.getById(profileId) }
+        if (profile != null) {
+            val resolved = withContext(Dispatchers.IO) { transportSelector.resolve(profile) }
+            if (resolved != null) {
+                resolved.announceFallback?.let { _message.value = it }
+                return resolved.transport
+            }
+        }
+        val session = fallbackSession ?: getOrOpenSession(profileId) ?: return null
+        return SftpTransport({ session }, getSshConnectionForProfile(profileId))
+    }
+
+    /**
      * Resolve a [FileBackend] for a paste destination described by queue-row
      * coordinates. Mirrors the legacy per-backend dispatch: LOCAL needs no
-     * session, SFTP reuses/opens the cached session (with mosh/ET fallback),
+     * session, SFTP resolves through [transportSelector] (respecting SCP/AUTO),
      * SMB uses the active client, rclone the row's remote.
      */
     private suspend fun destFileBackend(
@@ -4104,7 +4285,7 @@ class SftpViewModel @Inject constructor(
     ): FileBackend? = backendOverride?.invoke() ?: when (destType) {
         BackendType.LOCAL -> LocalFileBackend(appContext)
         BackendType.ROOT -> rootBackendOrNull()
-        BackendType.SFTP -> getOrOpenSession(destProfileId)?.let { s -> SftpTransport({ s }) }
+        BackendType.SFTP -> resolveSshTransport(destProfileId)
             ?: if (destProfileId == _activeProfileId.value) currentFileBackend() else null
         BackendType.SMB -> activeSmbClient?.let { SmbFileBackend(it) }
         BackendType.RCLONE -> destRemote?.let { RcloneFileBackend(rcloneClient, it, appContext) }
@@ -4279,8 +4460,7 @@ class SftpViewModel @Inject constructor(
                 RcloneFileBackend(rcloneClient, cb.sourceRemoteName!!, appContext).list(path)
             }
             BackendType.SFTP -> { path: String ->
-                val session = cb.sourceSftpSession ?: sessionManager.openSftpSession(cb.sourceProfileId)
-                session?.let { SftpTransport({ it }).list(path) } ?: emptyList()
+                resolveSshTransport(cb.sourceProfileId, cb.sourceSftpSession)?.list(path) ?: emptyList()
             }
             BackendType.SMB -> { path: String ->
                 val client = cb.sourceSmbClient ?: smbSessionManager.getClientForProfile(cb.sourceProfileId)
@@ -4352,8 +4532,9 @@ class SftpViewModel @Inject constructor(
                 BackendType.LOCAL -> java.io.File(sourcePath).delete()
                 BackendType.RCLONE -> sourceRemoteName?.let { rcloneClient.deleteFile(it, sourcePath) }
                 BackendType.SFTP -> {
-                    val session = sessionManager.openSftpSession(sourceProfileId)
-                    if (session != null) kotlinx.coroutines.runBlocking { session.rm(sourcePath) }
+                    kotlinx.coroutines.runBlocking {
+                        resolveSshTransport(sourceProfileId)?.delete(sourcePath, isDirectory = false)
+                    }
                 }
                 BackendType.SMB -> {
                     val client = smbSessionManager.getClientForProfile(sourceProfileId)
@@ -4726,7 +4907,9 @@ class SftpViewModel @Inject constructor(
             pasteTotalFiles.set(rows.size)
             executePasteQueue()
 
-            val copied = pasteFileCount.get()
+            val copied = withContext(Dispatchers.IO) {
+                pasteQueueDao.countByStatus(sh.haven.core.data.db.entities.PasteQueueEntry.STATUS_DONE)
+            }
             val stillPending = withContext(Dispatchers.IO) {
                 pasteQueueDao.countByStatus(sh.haven.core.data.db.entities.PasteQueueEntry.STATUS_PENDING)
             }
@@ -4812,13 +4995,18 @@ class SftpViewModel @Inject constructor(
     /**
      * Drive the persisted queue end-to-end. Called from both the initial
      * paste and [resumePasteQueue]. Continues across per-row failures — a
-     * single flaky file doesn't block the rest of the batch.
+     * single flaky file doesn't block the rest of the batch — while visiting
+     * each pending row at most once per pass so permanently failed rows stay
+     * pending for explicit Resume without entering an infinite loop (#903).
      */
     private suspend fun executePasteQueue() {
+        val attemptedIds = HashSet<Long>()
         while (true) {
             val row = withContext(Dispatchers.IO) {
-                pasteQueueDao.getByStatus(sh.haven.core.data.db.entities.PasteQueueEntry.STATUS_PENDING).firstOrNull()
+                pasteQueueDao.getByStatus(sh.haven.core.data.db.entities.PasteQueueEntry.STATUS_PENDING)
+                    .firstOrNull { it.id !in attemptedIds }
             } ?: break
+            attemptedIds.add(row.id)
             withContext(Dispatchers.IO) { executeQueueRow(row) }
         }
     }
@@ -4858,6 +5046,7 @@ class SftpViewModel @Inject constructor(
                         virtualCb, virtualEntry,
                         destType, row.destProfileId, row.destRemote,
                         row.destPath, resumeFromByte,
+                        advanceFileCount = attempt == 0,
                     )
                     break
                 } catch (e: Exception) {
@@ -5001,11 +5190,12 @@ class SftpViewModel @Inject constructor(
         destType: BackendType, destProfileId: String, destRemote: String?,
         destPath: String,
         resumeFromByte: Long = 0,
+        advanceFileCount: Boolean = true,
     ) {
         if (cb.sourceBackendType == BackendType.LOCAL) {
             val srcFile = java.io.File(entry.path)
             val total = srcFile.length()
-            beforePasteFile(entry.name, total, resumeFromByte)
+            beforePasteFile(entry.name, total, resumeFromByte, advanceCount = advanceFileCount)
             val label = _transferProgress.value?.fileName ?: entry.name
             when (destType) {
                 BackendType.LOCAL -> {
@@ -5029,19 +5219,27 @@ class SftpViewModel @Inject constructor(
                     rcloneClient.copyFile(srcFile.parent!!, srcFile.name, destRemote!!, destPath)
                 }
                 BackendType.SFTP -> {
-                    val session = getOrOpenSession(destProfileId) ?: throw IllegalStateException("SFTP not connected")
+                    val transport = resolveSshTransport(destProfileId)
+                        ?: throw IllegalStateException("SSH file transport not connected")
                     srcFile.inputStream().use { input ->
-                        val mode = if (resumeFromByte > 0) SftpWriteMode.RESUME else SftpWriteMode.OVERWRITE
-                        // RESUME mode: the underlying library skips source up to
-                        // destination size and appends the remainder, so we pass
-                        // the full stream (no caller-side skip).
-                        session.upload(
-                            input,
-                            sizeHint = total,
-                            destPath = destPath,
-                            mode = mode,
-                            onBytes = sftpProgressCallback(label, total, resumeFromByte),
-                        )
+                        if (resumeFromByte > 0 && transport is SftpTransport) {
+                            val session = getOrOpenSession(destProfileId)
+                                ?: throw IllegalStateException("SFTP not connected")
+                            session.upload(
+                                input,
+                                sizeHint = total,
+                                destPath = destPath,
+                                mode = SftpWriteMode.RESUME,
+                                onBytes = sftpProgressCallback(label, total, resumeFromByte),
+                            )
+                        } else {
+                            transport.upload(
+                                input = input,
+                                sizeHint = total,
+                                destPath = destPath,
+                                onBytes = sftpProgressCallback(label, total, 0),
+                            )
+                        }
                     }
                 }
                 BackendType.SMB -> {
@@ -5086,7 +5284,7 @@ class SftpViewModel @Inject constructor(
         // user sees continuous movement rather than two jumps.
         val tempFile = java.io.File(appContext.cacheDir, "cross_copy_${entry.name}")
         val knownSize = if (entry.size > 0) entry.size else 0L
-        beforePasteFile(entry.name, knownSize * 2, 0) // doubled: download + upload phases
+        beforePasteFile(entry.name, knownSize * 2, 0, advanceCount = advanceFileCount) // doubled: download + upload phases
         val baseLabel = _transferProgress.value?.fileName ?: entry.name
         try {
             when (cb.sourceBackendType) {
@@ -5098,13 +5296,13 @@ class SftpViewModel @Inject constructor(
                     rcloneClient.copyFile(srcRemote, entry.path, tempFile.parent!!, tempFile.name)
                 }
                 BackendType.SFTP -> {
-                    val session = cb.sourceSftpSession
-                        ?: sessionManager.openSftpSession(cb.sourceProfileId)
-                        ?: throw IllegalStateException("SFTP not connected")
+                    val transport = resolveSshTransport(cb.sourceProfileId, cb.sourceSftpSession)
+                        ?: throw IllegalStateException("SSH file transport not connected")
                     tempFile.outputStream().use { out ->
-                        session.download(
+                        transport.download(
                             srcPath = entry.path,
                             output = out,
+                            sizeHint = knownSize,
                             onBytes = sftpProgressCallback("\u2B07 $baseLabel", knownSize * 2, 0),
                         )
                     }
@@ -5182,16 +5380,27 @@ class SftpViewModel @Inject constructor(
                     rcloneClient.copyFile(tempFile.parent!!, tempFile.name, destRemote!!, destPath)
                 }
                 BackendType.SFTP -> {
-                    val session = getOrOpenSession(destProfileId) ?: throw IllegalStateException("SFTP not connected")
+                    val transport = resolveSshTransport(destProfileId)
+                        ?: throw IllegalStateException("SSH file transport not connected")
                     tempFile.inputStream().use { input ->
-                        val mode = if (resumeFromByte > 0) SftpWriteMode.RESUME else SftpWriteMode.OVERWRITE
-                        session.upload(
-                            input,
-                            sizeHint = downloaded,
-                            destPath = destPath,
-                            mode = mode,
-                            onBytes = sftpProgressCallback("\u2B06 $baseLabel", downloaded * 2, downloaded),
-                        )
+                        if (resumeFromByte > 0 && transport is SftpTransport) {
+                            val session = getOrOpenSession(destProfileId)
+                                ?: throw IllegalStateException("SFTP not connected")
+                            session.upload(
+                                input,
+                                sizeHint = downloaded,
+                                destPath = destPath,
+                                mode = SftpWriteMode.RESUME,
+                                onBytes = sftpProgressCallback("\u2B06 $baseLabel", downloaded * 2, downloaded),
+                            )
+                        } else {
+                            transport.upload(
+                                input = input,
+                                sizeHint = downloaded,
+                                destPath = destPath,
+                                onBytes = sftpProgressCallback("\u2B06 $baseLabel", downloaded * 2, downloaded),
+                            )
+                        }
                     }
                 }
                 BackendType.SMB -> {
@@ -5433,10 +5642,8 @@ class SftpViewModel @Inject constructor(
                 else rcloneClient.deleteFile(cb.sourceRemoteName!!, entry.path)
             }
             BackendType.SFTP -> {
-                val session = cb.sourceSftpSession
-                    ?: sessionManager.openSftpSession(cb.sourceProfileId) ?: return
                 kotlinx.coroutines.runBlocking {
-                    SftpTransport({ session }).delete(entry.path, isRealDir)
+                    resolveSshTransport(cb.sourceProfileId, cb.sourceSftpSession)?.delete(entry.path, isRealDir)
                 }
             }
             BackendType.SMB -> {
@@ -6397,6 +6604,16 @@ class SftpViewModel @Inject constructor(
          * impractical anyway; refuse before reading a byte.
          */
         const val EDITOR_MAX_FILE_BYTES = 20L * 1024 * 1024
+
+        /**
+         * Largest Markdown file [openMarkdownPreview] renders. Far past any
+         * real document; past it, parsing and laying out the text costs more
+         * than reading it is worth, and Edit still opens it.
+         */
+        const val MARKDOWN_PREVIEW_MAX_BYTES = 5L * 1024 * 1024
+
+        /** Largest image the Markdown preview reads to show inline. */
+        const val MARKDOWN_PREVIEW_IMAGE_MAX_BYTES = 16L * 1024 * 1024
 
         /** Compact human-readable size for user-facing messages ("58 MB"). */
         internal fun formatSizeForMessage(bytes: Long): String {

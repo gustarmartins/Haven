@@ -159,6 +159,8 @@
     <string name="terminal_details_unavailable">تعذّرت قراءة تفاصيل الاتصال لهذا التبويب.</string>
     <string name="terminal_mouse_requested_but_disabled">يطلب هذا التطبيق الماوس. فعّل “إدخال الماوس في تطبيقات TUI” من الإعدادات ← الطرفية.</string>
     <string name="terminal_dictate_unavailable">لا يتوفر أي تطبيق للإدخال الصوتي على هذا الجهاز</string>
+    <string name="terminal_shortcut_toolbar_show">إظهار شريط الاختصارات</string>
+    <string name="terminal_shortcut_toolbar_hide">إخفاء شريط الاختصارات</string>
 
     <!-- Inline-image consent (#583) -->
     <string name="terminal_inline_image_title">صورة مضمّنة</string>
@@ -184,4 +186,46 @@
     <string name="terminal_split_with_named">تقسيم الشاشة مع %1$s</string>
     <string name="terminal_unsplit">إلغاء التقسيم</string>
     <string name="terminal_resize_split_panes">تغيير حجم أجزاء الطرفية المقسّمة</string>
+    <string name="terminal_mutiny_open_in">فتح في Mutiny</string>
+    <string name="terminal_mutiny_present_menu">عرض في Mutiny…</string>
+    <string name="terminal_mutiny_sessions_menu">جلسات Mutiny…</string>
+    <string name="terminal_mutiny_sessions_title">جلسات سطح مكتب Mutiny</string>
+    <string name="terminal_mutiny_loading">جارٍ الاستعلام من Mutiny…</string>
+    <string name="terminal_mutiny_mux_heading">جلسات المجمّع (اضغط لفتح علامة تبويب SSH)</string>
+    <string name="terminal_mutiny_panes_heading">نوافذ Mutiny الحية (اضغط للمعاينة والتحكم)</string>
+    <string name="terminal_mutiny_input_hint">اكتب أمراً أو نصاً للنافذة البعيدة…</string>
+    <string name="terminal_mutiny_present_title">عرض في Mutiny</string>
+    <string name="terminal_mutiny_present_notice_label">رسالة تنبيه أو رابط URL</string>
+    <string name="terminal_mutiny_present_media_label">أو مسار صورة على محطة العمل (رسوميات Kitty)</string>
+    <string name="terminal_mutiny_present_send">إرسال</string>
+    <string name="terminal_mutiny_shared_offer">يشارك Mutiny (%1$s) جلسة tmux «%2$s»</string>
+    <string name="terminal_mutiny_shared_pair">إقران</string>
+    <string name="terminal_mutiny_shared_dismiss">تجاهل</string>
+    <string name="terminal_mutiny_shared_pairing">جارٍ الإقران مع Mutiny (%1$s)…</string>
+    <string name="terminal_mutiny_shared_paired">تم الإقران مع Mutiny (%1$s)</string>
+    <string name="terminal_session_security">أمان الجلسة…</string>
+    <string name="terminal_security_title">أمان الجلسة — %1$s</string>
+    <string name="terminal_security_unavailable">خوارزميات SSH المتفاوض عليها غير متوفرة لهذه الجلسة.</string>
+    <string name="terminal_security_pq_badge">تبادل مفاتيح هجين مقاوم للحوسبة الكمية نشط</string>
+    <string name="terminal_security_classical_badge">تبادل مفاتيح تقليدي (غير مقاوم للحوسبة الكمية)</string>
+    <string name="terminal_security_kex">KEX: %1$s</string>
+    <string name="terminal_security_host_key">مفتاح المضيف: %1$s</string>
+    <string name="terminal_security_legacy_rsa_warning">تحذير: مفتاح مضيف RSA بـ SHA-1 قديم (ssh-rsa).</string>
+    <string name="terminal_security_rsa_host_note">استخدم الخادم مفتاح مضيف RSA؛ يُفضَّل Ed25519.</string>
+    <string name="terminal_security_cipher">التشفير: %1$s</string>
+    <string name="terminal_security_mac">MAC: %1$s</string>
+    <string name="terminal_security_strict_kex_on">Strict KEX (حماية Terrapin): نشط</string>
+    <string name="terminal_security_strict_kex_off">Strict KEX (حماية Terrapin): غير مفعّل</string>
+    <string name="terminal_security_server_banner">الخادم: %1$s</string>
+    <string name="terminal_security_auditing">جارٍ فحص إعدادات SSH للخادم…</string>
+    <string name="terminal_security_audit_failed">تعذر الاستعلام عن إعدادات SSH للخادم (قناة التنفيذ غير متاحة أو انتهت المهلة).</string>
+    <string name="terminal_security_server_check_header">فحص الخادم</string>
+    <string name="terminal_security_server_ed25519_yes">مفتاح مضيف Ed25519: متوفر</string>
+    <string name="terminal_security_server_ed25519_no">مفتاح مضيف Ed25519: غير موجود</string>
+    <string name="terminal_security_server_pq_yes">تبادل المفاتيح الهجين المقاوم للكم: مدعوم</string>
+    <string name="terminal_security_server_pq_no">تبادل المفاتيح الهجين المقاوم للكم: غير مُعلن</string>
+    <string name="terminal_security_server_rsa_bits">لا يزال الخادم يعرض مفتاح مضيف RSA-%1$d.</string>
+    <string name="terminal_security_copy_command">نسخ الأمر</string>
+    <string name="terminal_security_command_copied">تم نسخ الأمر</string>
+    <string name="terminal_security_check_server">فحص تشفير الخادم</string>
 </resources>

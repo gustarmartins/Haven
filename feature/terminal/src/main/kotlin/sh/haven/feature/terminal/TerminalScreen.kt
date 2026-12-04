@@ -1,6 +1,9 @@
 package sh.haven.feature.terminal
 
 import sh.haven.core.toolbar.KeyboardToolbar
+import sh.haven.core.toolbar.shortcutToolbarBaseVisible
+import sh.haven.core.toolbar.shortcutToolbarVisible
+import sh.haven.core.ui.findWindow
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -25,6 +28,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +57,10 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VerticalSplit
@@ -86,6 +93,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -120,17 +129,20 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import sh.haven.core.ui.KeyEventInterceptor
+import sh.haven.core.ui.PhysicalDeadKeyComposer
 import sh.haven.core.ui.rebindImeTarget
 import sh.haven.core.ui.repairBrokenFocusChain
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.WindowCompat
@@ -162,17 +174,6 @@ private val TAB_STRIP_PADDING = 4.dp
 private const val MAX_JUSTIFIED_TABS = 3
 
 /** Distinct colors for grouping tabs by connection profile. */
-/**
- * Above this relative luminance a background counts as bright enough to need
- * dark system-bar icons (#523).
- *
- * Compose's [luminance] is already perceptual (Rec. 709, gamma-corrected), so
- * a mid grey lands near 0.2 rather than 0.5 — the halfway point of the scale
- * is well above mid grey, which is what we want: only genuinely light
- * backgrounds such as Solarized Light flip the icons dark.
- */
-private const val BRIGHT_BACKGROUND_LUMINANCE = 0.5f
-
 /**
  * How recently the IME must have gone away for the backgrounding to be the cause (#515).
  *
@@ -243,6 +244,54 @@ private fun tabContentColor(tabColor: Color?, selected: Boolean): Color {
 }
 
 /**
+ * A tab chip's fixed minimum height. A chip whose title gains a host line
+ * stays as tall as one without, so a strip mixing both stays level and the
+ * second line costs no terminal rows.
+ */
+private val TAB_CHIP_MIN_HEIGHT = 40.dp
+
+/**
+ * A tab's title, with the connection it belongs to in small type underneath
+ * when [subtitle] is set (see [resolveTabSubtitle]). Line heights are trimmed
+ * in the two-line form so both fit the chip height a single line used.
+ */
+@Composable
+private fun TabTitleText(
+    title: String,
+    subtitle: String?,
+    modifier: Modifier = Modifier,
+    centered: Boolean = true,
+    fontWeight: FontWeight? = null,
+    titleStyle: TextStyle = MaterialTheme.typography.labelLarge,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
+        Text(
+            title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = fontWeight,
+            style = if (subtitle == null) titleStyle else titleStyle.copy(lineHeight = 17.sp),
+        )
+        if (subtitle != null) {
+            Text(
+                subtitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 14.sp,
+                    letterSpacing = 0.2.sp,
+                ),
+                color = LocalContentColor.current.copy(alpha = 0.72f),
+            )
+        }
+    }
+}
+
+/**
  * The long-press tab menu: new tab, move, close, details/rename/save-connection,
  * plus connected-without-tab and remote (tmux/zellij) sessions. Shared by the
  * justified strip (anchored to the long-pressed tab) and the switcher chip
@@ -262,9 +311,76 @@ private fun TabActionsMenu(
     requestRename: (sessionId: String, currentLabel: String) -> Unit,
     newTabLoading: Boolean,
 ) {
-    // Refresh remote sessions when popup opens
-    LaunchedEffect(expanded) {
-        if (expanded) viewModel.refreshRemoteSessions()
+    var sessions by remember(tab.sessionId) { mutableStateOf(emptyList<TerminalViewModel.MenuSession>()) }
+    var killTarget by remember(tab.sessionId) { mutableStateOf<TerminalViewModel.MenuSession?>(null) }
+    var killError by remember(tab.sessionId) { mutableStateOf<String?>(null) }
+    var menuRevision by remember(tab.sessionId) { mutableIntStateOf(0) }
+    val menuScope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(expanded, tab.sessionId, menuRevision) {
+        if (expanded) {
+            sessions = emptyList()
+            try {
+                sessions = viewModel.listMenuSessions(tab.sessionId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("TerminalMenu", "Could not list remote sessions", e)
+            }
+        }
+    }
+    killTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { killTarget = null },
+            title = { Text(stringResource(R.string.terminal_kill_named_session, target.name)) },
+            text = { Text(stringResource(R.string.terminal_kill_session_effect)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    killTarget = null
+                    menuScope.launch {
+                        try {
+                            viewModel.killMenuSession(tab.sessionId, target)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            killError = e.localizedMessage ?: e.javaClass.simpleName
+                        } finally {
+                            menuRevision++
+                        }
+                    }
+                }) { Text(stringResource(R.string.terminal_kill_session)) }
+            },
+            dismissButton = { TextButton(onClick = { killTarget = null }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+    killError?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { killError = null },
+            text = { Text(reason) },
+            confirmButton = { TextButton(onClick = { killError = null }) { Text(stringResource(android.R.string.ok)) } },
+        )
+    }
+    val pairedMutinyPeers by viewModel.pairedMutinyPeers.collectAsState()
+    var showMutinySessions by remember { mutableStateOf(false) }
+    var showPresentToMutiny by remember { mutableStateOf(false) }
+
+    if (showMutinySessions) {
+        MutinySessionsDialog(
+            viewModel = viewModel,
+            fallbackProfileId = tab.profileId,
+            onDismiss = { showMutinySessions = false },
+        )
+    }
+    if (showPresentToMutiny) {
+        val ctx = LocalContext.current
+        val initialClip = remember {
+            val cb = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cb?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+        }
+        PresentToMutinyDialog(
+            viewModel = viewModel,
+            initialText = initialClip,
+            onDismiss = { showPresentToMutiny = false },
+        )
     }
     DropdownMenu(
         expanded = expanded,
@@ -329,11 +445,12 @@ private fun TabActionsMenu(
                 Icon(Icons.Filled.Close, null, modifier = Modifier.size(18.dp))
             }
         }
-        // Details (door/path/room) + Rename + Save connection
+        // Details (door/path/room) + Session security + Rename + Save connection
         val renameableName = viewModel.renameableSessionName(tab.sessionId)
         val canSaveConnection = viewModel.canSaveConnection(tab.sessionId)
         val canShowDetails = viewModel.canShowDetails(tab.sessionId)
-        if (renameableName != null || canSaveConnection || canShowDetails ||
+        val canShowSessionSecurity = viewModel.canShowSessionSecurity(tab.sessionId)
+        if (renameableName != null || canSaveConnection || canShowDetails || canShowSessionSecurity ||
             viewModel.canOpenPlainShell(tab.sessionId)
         ) {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -351,6 +468,22 @@ private fun TabActionsMenu(
                 onClick = {
                     onDismiss()
                     viewModel.beginShowDetails(tab.sessionId)
+                },
+            )
+        }
+        if (canShowSessionSecurity) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.terminal_session_security)) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.Shield,
+                        null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    viewModel.beginShowSessionSecurity(tab.sessionId)
                 },
             )
         }
@@ -476,16 +609,23 @@ private fun TabActionsMenu(
         }
         // Show connected sessions without tabs + remote sessions (tmux/zellij)
         val untabbed by viewModel.untabbedSessions.collectAsState()
-        val remoteSessions by viewModel.remoteSessionNames.collectAsState()
-        val tabbedRemoteSessions = tabs.map { it.label }.toSet()
-        val untabbedRemote = remoteSessions.filter { it !in tabbedRemoteSessions }
+        val tabbedRemoteSessions = tabs.filter { it.profileId == tab.profileId }.map { it.label }.toSet()
+        val untabbedRemote = sessions.filter { it.name !in tabbedRemoteSessions }
         if (untabbed.isNotEmpty() || untabbedRemote.isNotEmpty()) {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             // Remote sessions (tmux/zellij/screen) on current connection
-            untabbedRemote.forEach { name ->
+            untabbedRemote.forEach { remote ->
+                val name = remote.name
                 DropdownMenuItem(
                     text = { Text(name, style = MaterialTheme.typography.bodySmall) },
                     leadingIcon = { Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp)) },
+                    trailingIcon = {
+                        if (remote.tmuxId != null) {
+                            IconButton(onClick = { killTarget = remote }) {
+                                Icon(Icons.Filled.Delete, stringResource(R.string.terminal_kill_named_session, name))
+                            }
+                        }
+                    },
                     onClick = {
                         onDismiss()
                         viewModel.openRemoteSession(tab.profileId, name)
@@ -503,6 +643,33 @@ private fun TabActionsMenu(
                     },
                 )
             }
+        }
+        if (pairedMutinyPeers.isNotEmpty()) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.terminal_mutiny_open_in)) },
+                leadingIcon = { Icon(Icons.Filled.Terminal, null, modifier = Modifier.size(16.dp)) },
+                onClick = {
+                    onDismiss()
+                    viewModel.handoffTabToMutiny(tab.sessionId)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.terminal_mutiny_present_menu)) },
+                leadingIcon = { Icon(Icons.Filled.Cable, null, modifier = Modifier.size(16.dp)) },
+                onClick = {
+                    onDismiss()
+                    showPresentToMutiny = true
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.terminal_mutiny_sessions_menu)) },
+                leadingIcon = { Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp)) },
+                onClick = {
+                    onDismiss()
+                    showMutinySessions = true
+                },
+            )
         }
     }
 }
@@ -527,8 +694,17 @@ fun TerminalScreen(
      */
     terminalFontPath: String? = null,
     toolbarLayout: ToolbarLayout = ToolbarLayout.DEFAULT,
+    /**
+     * #870: visibility of the shortcut (extra keys) toolbar. SHOW keeps the
+     * rows always; AUTO hides them while a physical keyboard is attached and
+     * usable; HIDE always hides them. When hidden, a slim reveal handle
+     * brings the rows back for the session.
+     */
+    shortcutToolbarMode: sh.haven.core.data.preferences.UserPreferencesRepository.TerminalShortcutToolbar =
+        sh.haven.core.data.preferences.UserPreferencesRepository.TerminalShortcutToolbar.SHOW,
     navBlockMode: sh.haven.core.data.preferences.NavBlockMode = sh.haven.core.data.preferences.NavBlockMode.ALIGNED,
     toolbarUniformGrid: Boolean = false,
+    toolbarHapticFeedback: Boolean = true,
     editModeControlsPlacement: sh.haven.core.data.preferences.EditModeControlsPlacement = sh.haven.core.data.preferences.EditModeControlsPlacement.LEFT,
     desktopKeyPlacement: sh.haven.core.data.preferences.DesktopKeyPlacement = sh.haven.core.data.preferences.DesktopKeyPlacement.LEFT,
     fullscreenButtonCorner: sh.haven.core.data.preferences.FullscreenButtonCorner = sh.haven.core.data.preferences.FullscreenButtonCorner.DEFAULT,
@@ -538,6 +714,7 @@ fun TerminalScreen(
     showCopyOutputButton: Boolean = false,
     keepScreenOnInTerminal: Boolean = false,
     autoShowKeyboardInTerminal: Boolean = true,
+    defaultComposeMode: Boolean = false,
     mouseInputEnabled: Boolean = true,
     terminalRightClick: Boolean = false,
     tapToPositionCursorOnPrompt: Boolean = false,
@@ -596,6 +773,10 @@ fun TerminalScreen(
     viewModel: TerminalViewModel = hiltViewModel(),
 ) {
     var reorderMode by remember { mutableStateOf(false) }
+    val mutinyPaneDriver by viewModel.mutinyPaneDriver.collectAsState()
+    mutinyPaneDriver?.let { driverState ->
+        MutinyRemotePaneDialog(state = driverState, viewModel = viewModel)
+    }
     // Fullscreen state — survives rotation via rememberSaveable.
     // Setting this true tells the parent to hide the bottom nav / side
     // rail and tells us to hide the tab bar; LaunchedEffect below also
@@ -603,7 +784,7 @@ fun TerminalScreen(
     // pattern in VncScreen / RdpScreen.
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val view = LocalView.current
-    val window = (view.context as? android.app.Activity)?.window
+    val window = view.context.findWindow()
     LaunchedEffect(fullscreen) {
         onFullscreenChanged(fullscreen)
         if (window != null) {
@@ -1004,7 +1185,7 @@ fun TerminalScreen(
             android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
 
     LaunchedEffect(isActive, physicalKeyboardAttached, autoShowKeyboardInTerminal) {
-        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+        val window = view.context.findWindow() ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view)
         if (isActive && tabs.isNotEmpty()) {
             // #675: with the setting off the keyboard stays down when a session
@@ -1287,24 +1468,6 @@ fun TerminalScreen(
     LaunchedEffect(statusBarBg) { onBackgroundColorChanged(statusBarBg) }
     DisposableEffect(Unit) { onDispose { onBackgroundColorChanged(null) } }
 
-    // Icon contrast follows the colour scheme's measured luminance rather than
-    // the app's light/dark theme. Deciding from the theme would put dark icons
-    // on a black terminal whenever the app is in light mode, which is the
-    // reported bug in mirror image; deciding from a scheme's *name* would fail
-    // for the light schemes (Solarized Light, Modern Light) that need the
-    // opposite treatment. `isAppearanceLightStatusBars` means "light
-    // background, so draw dark icons".
-    // Falling back to the app's own background when this pane isn't showing
-    // keeps it symmetric: the icons always contrast whatever is actually
-    // painted behind them, so leaving the terminal restores the theme's
-    // treatment without having to remember what it was.
-    val appBg = MaterialTheme.colorScheme.background
-    LaunchedEffect(statusBarBg, appBg, window) {
-        if (window == null) return@LaunchedEffect
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars =
-            (statusBarBg ?: appBg).luminance() > BRIGHT_BACKGROUND_LUMINANCE
-    }
-
     val saveConnectionUi by viewModel.saveConnectionUi.collectAsState()
     saveConnectionUi?.let { ui ->
         SaveConnectionDialog(
@@ -1318,6 +1481,14 @@ fun TerminalScreen(
         WhereaboutsDialog(
             whereabouts = w,
             onDismiss = { viewModel.dismissWhereabouts() },
+        )
+    }
+    val sessionSecurityUi by viewModel.sessionSecurityUi.collectAsState()
+    sessionSecurityUi?.let { sec ->
+        SessionSecurityDialog(
+            ui = sec,
+            onRunServerAudit = { viewModel.runServerCryptoAudit(sec.sessionId) },
+            onDismiss = { viewModel.dismissSessionSecurity() },
         )
     }
 
@@ -1429,6 +1600,7 @@ fun TerminalScreen(
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = TAB_CHIP_MIN_HEIGHT)
                                         .combinedClickable(
                                             onClick = { comboOpen = true },
                                             onLongClick = { tabMenuFor = comboTab.sessionId },
@@ -1442,21 +1614,23 @@ fun TerminalScreen(
                                     Row(
                                         modifier = Modifier.padding(
                                             horizontal = 12.dp,
-                                            vertical = 8.dp,
+                                            vertical = 2.dp,
                                         ),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            resolveTabTitle(
-                                                programTitle = comboTitle,
-                                                label = comboTab.label,
-                                                multiplexerName = comboTab.multiplexerName,
-                                                followSession = tabTitlesFollowSession,
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                        val comboText = resolveTabTitle(
+                                            programTitle = comboTitle,
+                                            label = comboTab.label,
+                                            multiplexerName = comboTab.multiplexerName,
+                                            followSession = tabTitlesFollowSession,
+                                        )
+                                        TabTitleText(
+                                            title = comboText,
+                                            subtitle = resolveTabSubtitle(comboText, comboTab.hostLabel),
                                             modifier = Modifier.weight(1f, fill = false),
-                                            style = MaterialTheme.typography.labelLarge,
+                                            // The chip is start-aligned (the dropdown arrow
+                                            // follows the text), so its lines are too.
+                                            centered = false,
                                         )
                                         Icon(
                                             Icons.Filled.ArrowDropDown,
@@ -1491,15 +1665,17 @@ fun TerminalScreen(
                                                                 .background(color, CircleShape),
                                                         )
                                                     }
-                                                    Text(
-                                                        resolveTabTitle(
-                                                            programTitle = listTitle,
-                                                            label = listTab.label,
-                                                            multiplexerName = listTab.multiplexerName,
-                                                            followSession = tabTitlesFollowSession,
-                                                        ),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
+                                                    val listText = resolveTabTitle(
+                                                        programTitle = listTitle,
+                                                        label = listTab.label,
+                                                        multiplexerName = listTab.multiplexerName,
+                                                        followSession = tabTitlesFollowSession,
+                                                    )
+                                                    TabTitleText(
+                                                        title = listText,
+                                                        subtitle = resolveTabSubtitle(listText, listTab.hostLabel),
+                                                        centered = false,
+                                                        titleStyle = LocalTextStyle.current,
                                                         // The active row is marked by weight, not a
                                                         // check glyph — the trailing icons are
                                                         // actions (close), mixing a state indicator
@@ -1590,6 +1766,7 @@ fun TerminalScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 2.dp)
+                                            .heightIn(min = TAB_CHIP_MIN_HEIGHT)
                                             .then(
                                                 if (inSplitUnfocused) {
                                                     Modifier.border(
@@ -1624,7 +1801,7 @@ fun TerminalScreen(
                                         Row(
                                             modifier = Modifier.padding(
                                                 horizontal = 12.dp,
-                                                vertical = 8.dp,
+                                                vertical = 2.dp,
                                             ),
                                             verticalAlignment = Alignment.CenterVertically,
                                             // Left-aligned text in a tab that now spans a
@@ -1639,20 +1816,19 @@ fun TerminalScreen(
                                                     tint = MaterialTheme.colorScheme.error,
                                                 )
                                             }
-                                            Text(
-                                                resolveTabTitle(
-                                                    programTitle = tabTitle,
-                                                    label = tab.label,
-                                                    multiplexerName = tab.multiplexerName,
-                                                    followSession = tabTitlesFollowSession,
-                                                ),
-                                                maxLines = 1,
-                                                // A stretched tab has a fixed width, so a long
-                                                // label must give way to the close button
-                                                // rather than push it off the edge.
-                                                overflow = TextOverflow.Ellipsis,
+                                            val stripText = resolveTabTitle(
+                                                programTitle = tabTitle,
+                                                label = tab.label,
+                                                multiplexerName = tab.multiplexerName,
+                                                followSession = tabTitlesFollowSession,
+                                            )
+                                            // A stretched tab has a fixed width, so a long
+                                            // label must give way to the close button
+                                            // rather than push it off the edge.
+                                            TabTitleText(
+                                                title = stripText,
+                                                subtitle = resolveTabSubtitle(stripText, tab.hostLabel),
                                                 modifier = Modifier.weight(1f, fill = false),
-                                                style = MaterialTheme.typography.labelLarge,
                                             )
                                             // #306: a one-tap close on the active tab so
                                             // ending a session no longer needs the
@@ -1741,6 +1917,20 @@ fun TerminalScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+                        }
+                        // While the strip is up the fullscreen toggle lives here, not
+                        // over the terminal: a TUI's own corner controls (herdr's
+                        // switch/close, a tmux status line) sat under the overlay and
+                        // a tap meant for them toggled fullscreen instead.
+                        IconButton(
+                            onClick = { fullscreen = true },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Fullscreen,
+                                contentDescription = stringResource(R.string.terminal_enter_fullscreen),
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
@@ -1857,6 +2047,7 @@ fun TerminalScreen(
                                         hackTypeface = hackTypeface,
                                         termlibAmbiwidthMode = termlibAmbiwidthMode,
                                         autoShowKeyboardInTerminal = autoShowKeyboardInTerminal,
+                                        defaultComposeMode = defaultComposeMode,
                                         imeRestoreTick = imeRestoreTick,
                                         reflowTerminalOnKeyboard = reflowTerminalOnKeyboard,
                                         mouseInputEnabled = mouseInputEnabled,
@@ -1916,6 +2107,7 @@ fun TerminalScreen(
                                         hackTypeface = hackTypeface,
                                         termlibAmbiwidthMode = termlibAmbiwidthMode,
                                         autoShowKeyboardInTerminal = autoShowKeyboardInTerminal,
+                                        defaultComposeMode = defaultComposeMode,
                                         imeRestoreTick = imeRestoreTick,
                                         reflowTerminalOnKeyboard = reflowTerminalOnKeyboard,
                                         mouseInputEnabled = mouseInputEnabled,
@@ -1953,6 +2145,7 @@ fun TerminalScreen(
                                 hackTypeface = hackTypeface,
                                 termlibAmbiwidthMode = termlibAmbiwidthMode,
                                 autoShowKeyboardInTerminal = autoShowKeyboardInTerminal,
+                                defaultComposeMode = defaultComposeMode,
                                 imeRestoreTick = imeRestoreTick,
                                 reflowTerminalOnKeyboard = reflowTerminalOnKeyboard,
                                 mouseInputEnabled = mouseInputEnabled,
@@ -1979,52 +2172,57 @@ fun TerminalScreen(
                     // disconnect banner's, so they never collide). Tap toggles
                     // fullscreen; hold-drag moves it to another corner, snapping
                     // to whichever it's released nearest and remembering it (#445).
-                    var fsDragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-                    var fsButtonCoords by remember {
-                        mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null)
-                    }
-                    IconButton(
-                        onClick = { fullscreen = !fullscreen },
-                        modifier = Modifier
-                            .align(fullscreenButtonCorner.toComposeAlignment())
-                            .offset { androidx.compose.ui.unit.IntOffset(fsDragOffset.x.toInt(), fsDragOffset.y.toInt()) }
-                            .onGloballyPositioned { fsButtonCoords = it }
-                            .pointerInput(Unit) {
-                                detectDragGesturesAfterLongPress(
-                                    onDrag = { change, delta ->
-                                        change.consume()
-                                        fsDragOffset += delta
-                                    },
-                                    onDragEnd = {
-                                        val coords = fsButtonCoords
-                                        val parent = coords?.parentLayoutCoordinates
-                                        if (coords != null && parent != null) {
-                                            val c = coords.boundsInParent().center
-                                            onFullscreenButtonCornerChange(
-                                                sh.haven.core.data.preferences.FullscreenButtonCorner.nearest(
-                                                    c.x, c.y,
-                                                    parent.size.width.toFloat(),
-                                                    parent.size.height.toFloat(),
-                                                ),
-                                            )
-                                        }
-                                        fsDragOffset = androidx.compose.ui.geometry.Offset.Zero
-                                    },
-                                )
-                            }
-                            .padding(2.dp)
-                            .size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (fullscreen) Icons.Filled.FullscreenExit
-                            else Icons.Filled.Fullscreen,
-                            contentDescription = stringResource(
-                                if (fullscreen) R.string.terminal_exit_fullscreen
-                                else R.string.terminal_enter_fullscreen,
-                            ),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                            modifier = Modifier.size(20.dp),
-                        )
+                    // Only when there is no tab strip to hold it — in fullscreen,
+                    // or with the strip turned off — since an overlay covers
+                    // whatever the remote draws in that corner.
+                    if (fullscreen || !showTabBar) {
+                        var fsDragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                        var fsButtonCoords by remember {
+                            mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null)
+                        }
+                        IconButton(
+                            onClick = { fullscreen = !fullscreen },
+                            modifier = Modifier
+                                .align(fullscreenButtonCorner.toComposeAlignment())
+                                .offset { androidx.compose.ui.unit.IntOffset(fsDragOffset.x.toInt(), fsDragOffset.y.toInt()) }
+                                .onGloballyPositioned { fsButtonCoords = it }
+                                .pointerInput(Unit) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDrag = { change, delta ->
+                                            change.consume()
+                                            fsDragOffset += delta
+                                        },
+                                        onDragEnd = {
+                                            val coords = fsButtonCoords
+                                            val parent = coords?.parentLayoutCoordinates
+                                            if (coords != null && parent != null) {
+                                                val c = coords.boundsInParent().center
+                                                onFullscreenButtonCornerChange(
+                                                    sh.haven.core.data.preferences.FullscreenButtonCorner.nearest(
+                                                        c.x, c.y,
+                                                        parent.size.width.toFloat(),
+                                                        parent.size.height.toFloat(),
+                                                    ),
+                                                )
+                                            }
+                                            fsDragOffset = androidx.compose.ui.geometry.Offset.Zero
+                                        },
+                                    )
+                                }
+                                .padding(2.dp)
+                                .size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (fullscreen) Icons.Filled.FullscreenExit
+                                else Icons.Filled.Fullscreen,
+                                contentDescription = stringResource(
+                                    if (fullscreen) R.string.terminal_exit_fullscreen
+                                    else R.string.terminal_enter_fullscreen,
+                                ),
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
 
@@ -2052,6 +2250,7 @@ fun TerminalScreen(
                     )
                     val currentFullscreen by rememberUpdatedState(fullscreen)
                     DisposableEffect(activeTab) {
+                        val deadKeyComposer = PhysicalDeadKeyComposer()
                         val interceptor = { event: android.view.KeyEvent ->
                             // F11 toggles fullscreen (#138). Caught here, before
                             // handleLayoutAwareKeyEvent forwards it to the shell —
@@ -2060,6 +2259,7 @@ fun TerminalScreen(
                             if (event.keyCode == android.view.KeyEvent.KEYCODE_F11 &&
                                 event.action == android.view.KeyEvent.ACTION_DOWN
                             ) {
+                                deadKeyComposer.clear()
                                 fullscreen = !currentFullscreen
                                 true
                             } else if (event.keyCode == android.view.KeyEvent.KEYCODE_F11) {
@@ -2070,6 +2270,7 @@ fun TerminalScreen(
                                 handleLayoutAwareKeyEvent(
                                     event, activeTab,
                                     currentSelectionActive, hasHardwareKeyboard, viewModel,
+                                    deadKeyComposer,
                                 )
                             }
                         }
@@ -2090,155 +2291,170 @@ fun TerminalScreen(
                         }
                     }
 
-                    // Keep the extra key rows in fullscreen — Ctrl/Esc/arrows are
-                    // needed while typing. Fullscreen still hides the system + tab bars.
-                    KeyboardToolbar(
-                        onSendBytes = { bytes -> activeTab.sendInput(bytes) },
-                        // The toolbar folds its own sticky Shift into the mods it
-                        // passes (#665); this wrapper folds the tapped Ctrl/Alt the
-                        // toolbar can't see — bits 1 = Alt, 2 = Ctrl, per
-                        // Terminal.cpp's dispatchKey. libvterm builds the sequence:
-                        // Ctrl+End becomes ESC[1;5F, Shift+Left ESC[1;2D.
-                        onDispatchKey = { mods, key ->
-                            val tapped = viewModel.toolbarModifierMask()
-                            activeTab.emulator?.dispatchKey(mods or tapped, key)
-                            if (tapped != 0) viewModel.clearStickyModifiers()
-                        },
-                        focusRequester = focusRequester,
-                        ctrlActive = ctrlActive,
-                        altActive = altActive,
-                        ctrlLocked = ctrlLocked,
-                        altLocked = altLocked,
-                        // #736: Shift lives here now (was internal to
-                        // KeyboardToolbar) so the swipe path above reads the
-                        // same latch the arrow buttons do.
-                        shiftActive = shiftActive,
-                        onToggleShift = { shiftActive = !shiftActive },
-                        onShiftUsed = { shiftActive = false },
-                        bracketPasteMode = isBracketPaste,
-                        layout = toolbarLayout,
-                        navBlockMode = navBlockMode,
-                        uniformGrid = toolbarUniformGrid,
-                        editModeControlsPlacement = editModeControlsPlacement,
-                        desktopKeyPlacement = desktopKeyPlacement,
-                        minKeyWidth = toolbarMinKeyWidth.dp,
-                        keyScale = toolbarKeyScale,
-                        onToggleCtrl = viewModel::toggleCtrl,
-                        onToggleAlt = viewModel::toggleAlt,
-                        onVncTap = if (activeTab.transportType == "SSH") {{
-                            coroutineScope.launch {
-                                val info = viewModel.getActiveVncInfo() ?: return@launch
-                                if (info.stored) {
-                                    onNavigateToVnc(info.host, info.port, info.username, info.password, info.sshForward, info.sessionId, info.colorDepth)
-                                } else {
-                                    vncDialogInfo = info
-                                }
-                            }
-                        }} else if (activeTab.transportType == "LOCAL" && viewModel.isLocalDesktopInstalled) {{
-                            if (!localVncLoading) {
-                                localVncLoading = true
+                    // #870: the extra key rows can be hidden — always, or only
+                    // while a physical keyboard makes them redundant. The gate
+                    // is independent of fullscreen (which still hides the system
+                    // + tab bars). Selection forces the rows back because they
+                    // carry the copy/paste content; the reveal handle below
+                    // brings them back per session otherwise.
+                    var shortcutToolbarRevealed by rememberSaveable { mutableStateOf(false) }
+                    val shortcutToolbarBase = shortcutToolbarBaseVisible(shortcutToolbarMode, physicalKeyboardAttached)
+                    if (shortcutToolbarVisible(shortcutToolbarMode, physicalKeyboardAttached, shortcutToolbarRevealed, selectionActive)) {
+                        KeyboardToolbar(
+                            onSendBytes = { bytes -> activeTab.sendInput(bytes) },
+                            // The toolbar folds its own sticky Shift into the mods it
+                            // passes (#665); this wrapper folds the tapped Ctrl/Alt the
+                            // toolbar can't see — bits 1 = Alt, 2 = Ctrl, per
+                            // Terminal.cpp's dispatchKey. libvterm builds the sequence:
+                            // Ctrl+End becomes ESC[1;5F, Shift+Left ESC[1;2D.
+                            onDispatchKey = { mods, key ->
+                                val tapped = viewModel.toolbarModifierMask()
+                                activeTab.emulator?.dispatchKey(mods or tapped, key)
+                                if (tapped != 0) viewModel.clearStickyModifiers()
+                            },
+                            focusRequester = focusRequester,
+                            ctrlActive = ctrlActive,
+                            altActive = altActive,
+                            ctrlLocked = ctrlLocked,
+                            altLocked = altLocked,
+                            // #736: Shift lives here now (was internal to
+                            // KeyboardToolbar) so the swipe path above reads the
+                            // same latch the arrow buttons do.
+                            shiftActive = shiftActive,
+                            onToggleShift = { shiftActive = !shiftActive },
+                            onShiftUsed = { shiftActive = false },
+                            bracketPasteMode = isBracketPaste,
+                            layout = toolbarLayout,
+                            navBlockMode = navBlockMode,
+                            uniformGrid = toolbarUniformGrid,
+                            hapticFeedback = toolbarHapticFeedback,
+                            editModeControlsPlacement = editModeControlsPlacement,
+                            desktopKeyPlacement = desktopKeyPlacement,
+                            minKeyWidth = toolbarMinKeyWidth.dp,
+                            keyScale = toolbarKeyScale,
+                            onToggleCtrl = viewModel::toggleCtrl,
+                            onToggleAlt = viewModel::toggleAlt,
+                            onVncTap = if (activeTab.transportType == "SSH") {{
                                 coroutineScope.launch {
-                                    // try/finally so a failure (e.g. keystore decrypt,
-                                    // server start) can't leave the spinner stuck true and
-                                    // lock the button out forever. (#208 finding 17)
-                                    try {
-                                        viewModel.ensureLocalVncProfile()
-                                        viewModel.startLocalVncServer()
-                                        kotlinx.coroutines.delay(4000)
-                                        val pwd = viewModel.getLocalVncPassword()
-                                        onNavigateToVnc("localhost", 5901, null, pwd, false, null, "BPP_24_TRUE")
-                                    } catch (e: Exception) {
-                                        android.util.Log.e("TerminalScreen", "local VNC launch failed", e)
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            localVncFailedMessage,
-                                            android.widget.Toast.LENGTH_LONG,
-                                        ).show()
-                                    } finally {
-                                        localVncLoading = false
+                                    val info = viewModel.getActiveVncInfo() ?: return@launch
+                                    if (info.stored) {
+                                        onNavigateToVnc(info.host, info.port, info.username, info.password, info.sshForward, info.sessionId, info.colorDepth)
+                                    } else {
+                                        vncDialogInfo = info
                                     }
                                 }
-                            }
-                        }} else null,
-                        vncLoading = localVncLoading,
-                        selectionController = selectionController,
-                        selectionActive = selectionActive,
-                        hyperlinkUri = currentHyperlinkUri,
-                        onPaste = { text -> activeTab.sendInput(text.toByteArray()) },
-                        reorderMode = reorderMode,
-                        onReorderModeChanged = {
-                            reorderMode = it
-                            onReorderModeChanged(it)
-                        },
-                        onToolbarLayoutChanged = onToolbarLayoutChanged,
-                        snippetLibrary = snippetLibrary,
-                        onSnippetLibraryChanged = onSnippetLibraryChanged,
-                        onOpenSettings = onOpenToolbarSettings,
-                        allowStandardKeyboard = allowStandardKeyboard,
-                        onToggleStandardKeyboard = onToggleStandardKeyboard,
-                        rawKeyboardMode = rawKeyboardMode,
-                        onToggleRawKeyboard = onToggleRawKeyboard,
-                        swipeArrowsActive = swipeArrowsMode,
-                        onToggleSwipeArrows = { viewModel.toggleSwipeArrows() },
-                        composeModeActive = composeController?.isComposeModeActive == true,
-                        onToggleComposeMode = { composeController?.toggleComposeMode() },
-                        onAttachTap = { attachSheetVisible = true },
-                        onOpenTextInput = { textInputDialogVisible = true },
-                        onSudoTap = { viewModel.triggerSudoFill(activeTab.sessionId) },
-                        onDictateTap = {
-                            // #604: resolve a speech recognizer explicitly rather
-                            // than startActivity(ACTION_RECOGNIZE_SPEECH) blind —
-                            // some devices (Supernote) ship none. Launching the
-                            // plain implicit intent (rather than wrapping it in
-                            // Intent.createChooser) lets Android's normal
-                            // default-app resolution apply: with one recognizer
-                            // installed it launches directly, and with several
-                            // installed the OS picker's "Just once / Always"
-                            // choice is remembered, so Dictate stops asking after
-                            // the first pick instead of prompting on every tap.
-                            val recognize = android.content.Intent(
-                                android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH,
-                            ).apply {
-                                putExtra(
-                                    android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                            }} else if (activeTab.transportType == "LOCAL" && viewModel.isLocalDesktopInstalled) {{
+                                if (!localVncLoading) {
+                                    localVncLoading = true
+                                    coroutineScope.launch {
+                                        // try/finally so a failure (e.g. keystore decrypt,
+                                        // server start) can't leave the spinner stuck true and
+                                        // lock the button out forever. (#208 finding 17)
+                                        try {
+                                            viewModel.ensureLocalVncProfile()
+                                            viewModel.startLocalVncServer()
+                                            kotlinx.coroutines.delay(4000)
+                                            val pwd = viewModel.getLocalVncPassword()
+                                            onNavigateToVnc("localhost", 5901, null, pwd, false, null, "BPP_24_TRUE")
+                                        } catch (e: Exception) {
+                                            android.util.Log.e("TerminalScreen", "local VNC launch failed", e)
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                localVncFailedMessage,
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
+                                        } finally {
+                                            localVncLoading = false
+                                        }
+                                    }
+                                }
+                            }} else null,
+                            vncLoading = localVncLoading,
+                            selectionController = selectionController,
+                            selectionActive = selectionActive,
+                            hyperlinkUri = currentHyperlinkUri,
+                            onPaste = { text -> activeTab.sendInput(text.toByteArray()) },
+                            reorderMode = reorderMode,
+                            onReorderModeChanged = {
+                                reorderMode = it
+                                onReorderModeChanged(it)
+                            },
+                            onToolbarLayoutChanged = onToolbarLayoutChanged,
+                            snippetLibrary = snippetLibrary,
+                            onSnippetLibraryChanged = onSnippetLibraryChanged,
+                            onOpenSettings = onOpenToolbarSettings,
+                            allowStandardKeyboard = allowStandardKeyboard,
+                            onToggleStandardKeyboard = onToggleStandardKeyboard,
+                            rawKeyboardMode = rawKeyboardMode,
+                            onToggleRawKeyboard = onToggleRawKeyboard,
+                            swipeArrowsActive = swipeArrowsMode,
+                            onToggleSwipeArrows = { viewModel.toggleSwipeArrows() },
+                            composeModeActive = composeController?.isComposeModeActive == true,
+                            onToggleComposeMode = { composeController?.toggleComposeMode() },
+                            onAttachTap = { attachSheetVisible = true },
+                            onOpenTextInput = { textInputDialogVisible = true },
+                            onSudoTap = { viewModel.triggerSudoFill(activeTab.sessionId) },
+                            onDictateTap = {
+                                // #604: resolve a speech recognizer explicitly rather
+                                // than startActivity(ACTION_RECOGNIZE_SPEECH) blind —
+                                // some devices (Supernote) ship none. Launching the
+                                // plain implicit intent (rather than wrapping it in
+                                // Intent.createChooser) lets Android's normal
+                                // default-app resolution apply: with one recognizer
+                                // installed it launches directly, and with several
+                                // installed the OS picker's "Just once / Always"
+                                // choice is remembered, so Dictate stops asking after
+                                // the first pick instead of prompting on every tap.
+                                val recognize = android.content.Intent(
+                                    android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH,
+                                ).apply {
+                                    putExtra(
+                                        android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                        android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                    )
+                                }
+                                if (recognize.resolveActivity(context.packageManager) != null) {
+                                    dictateLauncher.launch(recognize)
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        dictateUnavailableMessage,
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            },
+                            selectionContent = selectionController?.let { ctrl -> {
+                                // The long-press menu's macros section lists the
+                                // same set the toolbar's scissors sheet does —
+                                // toolbar-pinned snippets plus the off-toolbar
+                                // library — so the two stay in sync (#661).
+                                val macros = remember(toolbarLayout, snippetLibrary) {
+                                    sh.haven.core.data.preferences.SnippetOps.allSnippets(
+                                        toolbarLayout,
+                                        snippetLibrary,
+                                    )
+                                }
+                                SelectionToolbarContent(
+                                    controller = ctrl,
+                                    hyperlinkUri = currentHyperlinkUri,
+                                    bracketPasteMode = isBracketPaste,
+                                    onPaste = { text -> activeTab.sendInput(text.toByteArray()) },
+                                    snippets = macros,
+                                    onSendSnippet = { snippet ->
+                                        // Same path as a toolbar snippet tap.
+                                        activeTab.sendInput(snippet.send.toByteArray())
+                                    },
                                 )
-                            }
-                            if (recognize.resolveActivity(context.packageManager) != null) {
-                                dictateLauncher.launch(recognize)
-                            } else {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    dictateUnavailableMessage,
-                                    android.widget.Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        },
-                        selectionContent = selectionController?.let { ctrl -> {
-                            // The long-press menu's macros section lists the
-                            // same set the toolbar's scissors sheet does —
-                            // toolbar-pinned snippets plus the off-toolbar
-                            // library — so the two stay in sync (#661).
-                            val macros = remember(toolbarLayout, snippetLibrary) {
-                                sh.haven.core.data.preferences.SnippetOps.allSnippets(
-                                    toolbarLayout,
-                                    snippetLibrary,
-                                )
-                            }
-                            SelectionToolbarContent(
-                                controller = ctrl,
-                                hyperlinkUri = currentHyperlinkUri,
-                                bracketPasteMode = isBracketPaste,
-                                onPaste = { text -> activeTab.sendInput(text.toByteArray()) },
-                                snippets = macros,
-                                onSendSnippet = { snippet ->
-                                    // Same path as a toolbar snippet tap.
-                                    activeTab.sendInput(snippet.send.toByteArray())
-                                },
-                            )
-                        } },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                            } },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (!shortcutToolbarBase && !selectionActive) {
+                        ShortcutToolbarRevealHandle(
+                            expanded = shortcutToolbarRevealed,
+                            onToggle = { shortcutToolbarRevealed = !shortcutToolbarRevealed },
+                        )
+                    }
 
                     // Floating text-input dialog — MUST stay inside the
                     // key(activeTab.sessionId) block: an active-tab change of
@@ -2364,6 +2580,7 @@ private fun TerminalPaneHost(
     hackTypeface: android.graphics.Typeface,
     termlibAmbiwidthMode: org.connectbot.terminal.AmbiwidthMode,
     autoShowKeyboardInTerminal: Boolean,
+    defaultComposeMode: Boolean,
     imeRestoreTick: Int,
     reflowTerminalOnKeyboard: Boolean,
     mouseInputEnabled: Boolean,
@@ -2457,7 +2674,7 @@ private fun TerminalPaneHost(
     // pane on the active Terminal page binds the IME's InputConnection.
     LaunchedEffect(isActive, isFocusedPane) {
         if (!isActive || !isFocusedPane) return@LaunchedEffect
-        val root = (view.context as? Activity)?.window?.decorView
+        val root = view.context.findWindow()?.decorView
         if (root == null) {
             focusRequester.requestFocus()
         } else {
@@ -2610,13 +2827,20 @@ private fun TerminalPaneHost(
                     localComposeController = it
                     composeControllers[tab.sessionId] = it
                     viewModel.terminalSessionRegistry.setComposeController(tab.sessionId, it)
+                    // #872: start new sessions in compose (中) mode when the
+                    // user defaults to it, so CJK input works without toggling
+                    // 中 each session. Compose mode is sticky within a session;
+                    // the toolbar toggle still overrides per session.
+                    if (defaultComposeMode && !it.isComposeModeActive) {
+                        it.startComposeMode()
+                    }
                 },
                 onTerminalTap = {
                     if (!isFocusedPane) onRequestPaneFocus()
                 },
                 onTerminalDoubleTap = {
                     if (!isFocusedPane) onRequestPaneFocus()
-                    val window = (view.context as? Activity)?.window ?: return@HavenTerminal
+                    val window = view.context.findWindow() ?: return@HavenTerminal
                     val controller = WindowCompat.getInsetsController(window, view)
                     val rootView = window.decorView
                     val imeShowing = androidx.core.view.ViewCompat
@@ -2685,6 +2909,12 @@ private fun TerminalPaneHost(
                 },
                 onDismiss = { viewModel.dismissSudoPrompt(tab.sessionId) },
             )
+            SharedMutinyOfferBanner(
+                offerFlow = viewModel.sharedMutinyOffer,
+                sessionId = tab.sessionId,
+                onPair = { viewModel.acceptSharedMutinyOffer() },
+                onDismiss = { viewModel.dismissSharedMutinyOffer() },
+            )
         }
     }
 }
@@ -2739,6 +2969,7 @@ private fun handleLayoutAwareKeyEvent(
     selectionActive: Boolean,
     hasHardwareKeyboard: Boolean,
     viewModel: TerminalViewModel,
+    deadKeyComposer: PhysicalDeadKeyComposer,
 ): Boolean {
     if (event.action != android.view.KeyEvent.ACTION_DOWN) return false
 
@@ -2751,11 +2982,15 @@ private fun handleLayoutAwareKeyEvent(
     if (!event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)) return false
 
     // Don't intercept during text selection — termlib manages selection keys
-    if (selectionActive) return false
+    if (selectionActive) {
+        deadKeyComposer.clear()
+        return false
+    }
 
     val keyCode = event.keyCode
 
-    // Skip modifier-only key presses
+    // Skip modifier-only key presses (leaving any pending dead key intact so
+    // sequences like ´ then Shift+A -> Á compose cleanly, #759).
     when (keyCode) {
         android.view.KeyEvent.KEYCODE_SHIFT_LEFT,
         android.view.KeyEvent.KEYCODE_SHIFT_RIGHT,
@@ -2773,7 +3008,10 @@ private fun handleLayoutAwareKeyEvent(
     }
 
     // Let termlib handle special terminal keys (navigation, function keys, numpad)
-    if (isSpecialTerminalKey(keyCode)) return false
+    if (isSpecialTerminalKey(keyCode)) {
+        deadKeyComposer.clear()
+        return false
+    }
 
     // Let termlib handle Ctrl+key and left-Alt+key natively.
     // Control codes (Ctrl+C) and ESC prefix (Alt+x) are key-code based,
@@ -2781,15 +3019,14 @@ private fun handleLayoutAwareKeyEvent(
     // characters via the KeyCharacterMap.
     val meta = event.metaState
     val hasAltGr = (meta and android.view.KeyEvent.META_ALT_RIGHT_ON) != 0
-    if ((meta and android.view.KeyEvent.META_CTRL_ON) != 0 && !hasAltGr) return false
-    if ((meta and android.view.KeyEvent.META_ALT_ON) != 0 && !hasAltGr) return false
-
-    // Get the layout-correct character from Android's KeyCharacterMap.
-    // Returns 0 for non-character keys, negative for combining/dead keys.
-    val unicodeChar = event.getUnicodeChar(meta)
-    if (unicodeChar <= 0) return false
-
-    val char = unicodeChar.toChar()
+    if ((meta and android.view.KeyEvent.META_CTRL_ON) != 0 && !hasAltGr) {
+        deadKeyComposer.clear()
+        return false
+    }
+    if ((meta and android.view.KeyEvent.META_ALT_ON) != 0 && !hasAltGr) {
+        deadKeyComposer.clear()
+        return false
+    }
 
     // Build modifier mask from toolbar state (shift/AltGr already baked
     // into the character by getUnicodeChar).
@@ -2797,12 +3034,25 @@ private fun handleLayoutAwareKeyEvent(
     if (viewModel.ctrlActive.value) modifiers = modifiers or 4
     if (viewModel.altActive.value) modifiers = modifiers or 2
 
-    activeTab.emulator.dispatchCharacter(modifiers, char)
+    val unicodeChar = event.getUnicodeChar(meta)
+    if (modifiers != 0) {
+        deadKeyComposer.clear()
+        if ((unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT) != 0 || unicodeChar <= 0) {
+            return false
+        }
+        activeTab.emulator.dispatchCharacter(modifiers, unicodeChar)
+        if (viewModel.ctrlActive.value) viewModel.toggleCtrl()
+        if (viewModel.altActive.value) viewModel.toggleAlt()
+        return true
+    }
 
-    // Clear toolbar modifiers after use (one-shot toggle)
-    if (viewModel.ctrlActive.value) viewModel.toggleCtrl()
-    if (viewModel.altActive.value) viewModel.toggleAlt()
-
+    // Compose dead keys (both COMBINING_ACCENT < 0 and spacing dead accents)
+    // here because Activity.dispatchKeyEvent runs before termlib's KeyboardHandler (#759).
+    val composed = deadKeyComposer.onUnicodeChar(unicodeChar)
+    if (!composed.handled) return false
+    for (cp in composed.codePoints) {
+        activeTab.emulator.dispatchCharacter(0, cp)
+    }
     return true
 }
 
@@ -3198,11 +3448,10 @@ private fun VncSettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
-                OutlinedTextField(
+                sh.haven.core.ui.PasswordField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.terminal_password)) },
-                    singleLine = true,
+                    label = stringResource(R.string.terminal_password),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
@@ -3325,13 +3574,17 @@ private fun StallBanner(
     }
 }
 
+/** How long [AttachNoticeBanner] stays up before dismissing itself. */
+private const val ATTACH_NOTICE_TIMEOUT_MS = 15_000L
+
 /**
  * Top-aligned banner shown over an SSH terminal when the shell came up but
  * the configured session manager didn't (#731): the start command we typed
  * into the PTY failed silently (tmux/screen not installed, or a POSIX
  * one-liner through cmd.exe on a Windows host) and the user landed in a
  * plain login shell. Names the cause instead of leaving it unexplained.
- * Hidden when the flow is null (healthy attach or non-SSH tab).
+ * Hidden when the flow is null (healthy attach or non-SSH tab). Dismissed by
+ * its close button, or by itself after [ATTACH_NOTICE_TIMEOUT_MS].
  */
 @Composable
 private fun AttachNoticeBanner(
@@ -3347,6 +3600,14 @@ private fun AttachNoticeBanner(
         modifier = modifier,
     ) {
         val n = notice ?: return@AnimatedVisibility
+        // The notice explains something that already happened; once read it is
+        // only covering the first lines of the terminal. Keyed on the notice so
+        // a new one after a reconnect gets its own full interval.
+        val currentOnDismiss by rememberUpdatedState(onDismiss)
+        LaunchedEffect(n) {
+            delay(ATTACH_NOTICE_TIMEOUT_MS)
+            currentOnDismiss()
+        }
         val text = when (n) {
             is SessionAttachNotice.ManagerUnavailable ->
                 stringResource(R.string.terminal_attach_notice_unavailable, n.manager.label)
@@ -3374,21 +3635,65 @@ private fun AttachNoticeBanner(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelMedium,
+                    // Weighted so the close button is measured first. Unweighted,
+                    // the text took the whole row whenever it wrapped — which
+                    // this sentence always does on a phone — and the button
+                    // after it was laid out zero pixels wide: present in the
+                    // tree, invisible and untappable on screen.
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                // The banner has no auto-dismiss; without this the notice only
-                // cleared on re-attach or session removal, so it could not be
-                // gotten rid of (#731 follow-up).
+                Spacer(Modifier.width(8.dp))
+                // Without this the notice only cleared on re-attach or session
+                // removal (#731 follow-up).
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
                         Icons.Filled.Close,
                         contentDescription = stringResource(R.string.terminal_attach_notice_dismiss),
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * #870: the slim stand-in for a hidden shortcut toolbar. A single chevron
+ * strip at the bottom of the terminal — tap to reveal the extra key rows for
+ * this session, tap again to hide them. Kept deliberately short so the point
+ * of the setting (reclaimed vertical space) is not given back to a fat bar.
+ * The chevron direction mirrors the action: up = "pull the rows up", down =
+ * "put them away".
+ */
+@Composable
+private fun ShortcutToolbarRevealHandle(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val description = stringResource(
+        if (expanded) R.string.terminal_shortcut_toolbar_hide else R.string.terminal_shortcut_toolbar_show,
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        tonalElevation = 2.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+                .clickable(onClick = onToggle)
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -3456,6 +3761,69 @@ private fun SudoPromptBanner(
                     Icon(
                         Icons.Filled.Close,
                         contentDescription = stringResource(R.string.terminal_attach_notice_dismiss),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharedMutinyOfferBanner(
+    offerFlow: kotlinx.coroutines.flow.StateFlow<TerminalViewModel.SharedMutinyOffer?>,
+    sessionId: String,
+    onPair: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val offer by offerFlow.collectAsState()
+    val visible = offer != null && offer?.sessionId == sessionId
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + slideInVertically { -it },
+        exit = fadeOut() + slideOutVertically { -it },
+        modifier = modifier,
+    ) {
+        val current = offer ?: return@AnimatedVisibility
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shape = MaterialTheme.shapes.small,
+            tonalElevation = 4.dp,
+            shadowElevation = 4.dp,
+            modifier = Modifier.padding(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.terminal_mutiny_shared_offer,
+                        current.label,
+                        current.sessionName,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(4.dp))
+                TextButton(onClick = onPair) {
+                    Text(stringResource(R.string.terminal_mutiny_shared_pair))
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.terminal_mutiny_shared_dismiss),
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -3600,12 +3968,12 @@ private fun RenameSessionDialog(
     onRename: (String) -> Unit,
     existingNames: List<String> = emptyList(),
 ) {
-    var label by remember { mutableStateOf(currentLabel) }
+    var label by remember(currentLabel) { mutableStateOf("") }
     // tmux receives the sanitized name, so a label can collide with an
     // existing session whose text doesn't match ("my.session" renames to
     // "my-session"). Preflight on exactly what tmux would see.
     val candidate = SessionManager.sanitizeSessionName(label)
-    val taken = candidate in existingNames
+    val taken = label.isNotBlank() && candidate in existingNames
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3615,6 +3983,7 @@ private fun RenameSessionDialog(
                 value = label,
                 onValueChange = { label = it },
                 label = { Text(stringResource(R.string.terminal_name)) },
+                placeholder = { Text(currentLabel) },
                 singleLine = true,
                 isError = taken,
                 supportingText = if (taken) {
@@ -3898,6 +4267,212 @@ internal class CameraCaptureGate<M> {
             onCameraUnavailable()
         }
     }
+}
+
+@Composable
+private fun SessionSecurityDialog(
+    ui: SessionSecurityUi,
+    onRunServerAudit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val copiedMsg = stringResource(R.string.terminal_security_command_copied)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.terminal_security_title, ui.label)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val neg = ui.negotiated
+                if (neg == null) {
+                    Text(
+                        text = stringResource(R.string.terminal_security_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(
+                            if (neg.isPostQuantumKex) {
+                                R.string.terminal_security_pq_badge
+                            } else {
+                                R.string.terminal_security_classical_badge
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (neg.isPostQuantumKex) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.tertiary
+                        },
+                    )
+                    Text(
+                        text = stringResource(R.string.terminal_security_kex, neg.kexAlgorithm ?: "—"),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Text(
+                        text = stringResource(R.string.terminal_security_host_key, neg.hostKeyAlgorithm ?: "—"),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    if (neg.isLegacySha1RsaHostKey) {
+                        Text(
+                            text = stringResource(R.string.terminal_security_legacy_rsa_warning),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (neg.isRsaHostKey) {
+                        Text(
+                            text = stringResource(R.string.terminal_security_rsa_host_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    val c2s = neg.cipherC2s ?: "—"
+                    val s2c = neg.cipherS2c ?: c2s
+                    val cipherText = if (c2s == s2c) c2s else "$c2s / $s2c"
+                    Text(
+                        text = stringResource(R.string.terminal_security_cipher, cipherText),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    val macC2s = neg.macC2s
+                    if (!macC2s.isNullOrBlank()) {
+                        val macS2c = neg.macS2c?.takeIf { it.isNotBlank() } ?: macC2s
+                        val macText = if (macC2s == macS2c) macC2s else "$macC2s / $macS2c"
+                        Text(
+                            text = stringResource(R.string.terminal_security_mac, macText),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            if (neg.strictKex) R.string.terminal_security_strict_kex_on
+                            else R.string.terminal_security_strict_kex_off,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    neg.serverVersion?.let { ver ->
+                        Text(
+                            text = stringResource(R.string.terminal_security_server_banner, ver),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                if (ui.auditing) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = stringResource(R.string.terminal_security_auditing),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                ui.auditError?.let { err ->
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                ui.serverReport?.let { report ->
+                    Text(
+                        text = stringResource(R.string.terminal_security_server_check_header),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (report.hasEd25519HostKey) R.string.terminal_security_server_ed25519_yes
+                            else R.string.terminal_security_server_ed25519_no,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (report.hasEd25519HostKey) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                    )
+                    Text(
+                        text = stringResource(
+                            if (report.supportsPqKex) R.string.terminal_security_server_pq_yes
+                            else R.string.terminal_security_server_pq_no,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (report.supportsPqKex) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.tertiary
+                        },
+                    )
+                    if (report.weakestRsaBits != null && report.weakestRsaBits!! <= 2048) {
+                        Text(
+                            text = stringResource(
+                                R.string.terminal_security_server_rsa_bits,
+                                report.weakestRsaBits!!,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    report.remediationCommands.forEach { cmd ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = cmd,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    val cb = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                        as android.content.ClipboardManager
+                                    cb.setPrimaryClip(android.content.ClipData.newPlainText("ssh-remediation", cmd))
+                                    android.widget.Toast.makeText(context, copiedMsg, android.widget.Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.ContentCopy,
+                                    contentDescription = stringResource(R.string.terminal_security_copy_command),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onRunServerAudit,
+                enabled = !ui.auditing,
+            ) {
+                Text(stringResource(R.string.terminal_security_check_server))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_close))
+            }
+        },
+    )
 }
 
 

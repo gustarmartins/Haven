@@ -58,7 +58,7 @@ import sh.haven.core.data.db.entities.WorkspaceProfile
         ChatConversation::class,
         ChatMessage::class,
     ],
-    version = 90,
+    version = 98,
     exportSchema = true,
 )
 abstract class HavenDatabase : RoomDatabase() {
@@ -1416,6 +1416,72 @@ abstract class HavenDatabase : RoomDatabase() {
         val MIGRATION_89_90 = object : Migration(89, 90) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 addColumnIfMissing(db, "connection_profiles", "localShellMode", "TEXT DEFAULT NULL")
+            }
+        }
+
+        /** #890: per-profile RDP clipboard sharing and sound playback routing. */
+        val MIGRATION_90_91 = object : Migration(90, 91) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "rdpClipboard", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(
+                    db,
+                    "connection_profiles",
+                    "rdpAudioMode",
+                    "TEXT NOT NULL DEFAULT 'PLAY_ON_DEVICE'",
+                )
+            }
+        }
+
+        /** #890: per-profile SAF shared folder URI for MS-RDPEFS (`rdpdr`) drive redirection. */
+        val MIGRATION_91_92 = object : Migration(91, 92) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "rdpSharedFolderUri", "TEXT DEFAULT NULL")
+            }
+        }
+
+        /** #890: per-profile MS-RDPEL location redirection toggle. */
+        val MIGRATION_92_93 = object : Migration(92, 93) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "rdpLocation", "INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** #890: per-profile MS-RDPECAM camera redirection toggle. */
+        val MIGRATION_93_94 = object : Migration(93, 94) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "rdpCamera", "INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** #890: per-profile MS-RDPEAI microphone input redirection toggle. */
+        val MIGRATION_94_95 = object : Migration(94, 95) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "rdpMicrophone", "INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** #894: per-profile Android Shell opt-in root (`su`) and starting directory. */
+        val MIGRATION_95_96 = object : Migration(95, 96) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "localShellRoot", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "connection_profiles", "localWorkingDir", "TEXT DEFAULT NULL")
+            }
+        }
+
+        /** #897: per-profile Android Shell color prompt, custom PS1, and custom shell executable. */
+        val MIGRATION_96_97 = object : Migration(96, 97) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "localColorPrompt", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "connection_profiles", "localCustomPs1", "TEXT DEFAULT NULL")
+                addColumnIfMissing(db, "connection_profiles", "localShellCommand", "TEXT DEFAULT NULL")
+            }
+        }
+
+        /** #920: per-profile RDP Kerberos authentication toggle and optional KDC server override. */
+        val MIGRATION_97_98 = object : Migration(97, 98) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "connection_profiles", "rdpUseKerberos", "INTEGER NOT NULL DEFAULT 0")
+                addColumnIfMissing(db, "connection_profiles", "rdpKdcUrl", "TEXT DEFAULT NULL")
             }
         }
 

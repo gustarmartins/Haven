@@ -28,6 +28,14 @@
     <string name="tunnel_netbird_management_url_help">Deixe em branco para o gerenciamento hospedado do NetBird. Defina a URL do seu servidor para um serviço de gerenciamento auto-hospedado.</string>
     <string name="tunnel_netbird_rosenpass_label">Troca de chaves pós-quântica (Rosenpass)</string>
     <string name="tunnel_netbird_rosenpass_help">Ativa a troca de chaves pós-quântica Rosenpass do NetBird. Ligue quando o peer ao qual você se conecta exigir; ambos os lados precisam suportar Rosenpass.</string>
+    <string name="tunnel_yggdrasil_help">Yggdrasil é uma malha IPv6 criptografada e descentralizada sem servidor de coordenação. Adicione pelo menos um peer acessível (um nó ao qual você possa se conectar diretamente). Seu nó recebe um endereço 200::/7 estável derivado de sua chave; perfis de conexão roteados por este túnel discam endereços da malha por ele. O resto do seu telefone não usa a malha.</string>
+    <string name="tunnel_yggdrasil_peers_label">Peers</string>
+    <string name="tunnel_yggdrasil_peers_help">URIs de peers de saída, separados por espaço ou quebra de linha (ex. tls://host:port). Um nó sem um peer acessível fica isolado.</string>
+    <string name="tunnel_yggdrasil_private_key_label">Chave privada (opcional)</string>
+    <string name="tunnel_yggdrasil_private_key_help">Chave ed25519 em hexadecimal. Deixe em branco para gerar uma nova identidade, mas mantenha uma chave para preservar seu endereço da malha entre reinicializações.</string>
+    <string name="tunnel_yggdrasil_listen_label">Endereços de escuta (opcional)</string>
+    <string name="tunnel_yggdrasil_mtu_label">MTU (opcional)</string>
+    <string name="tunnel_yggdrasil_group_password_label">Senha de grupo (opcional)</string>
     <string name="tunnel_openvpn_help">Cole um perfil .ovpn ou carregue um arquivo. Se o perfil usar auth-user-pass sem um arquivo de credenciais embutido, insira um nome de usuário e senha abaixo.</string>
     <string name="tunnel_openvpn_config_label">Perfil OpenVPN (.ovpn)</string>
     <string name="tunnel_openvpn_username_label">Usuário (opcional)</string>
@@ -87,4 +95,15 @@
     <string name="tunnel_auto_proxy_title">Proxy automático para Linux local pelo túnel</string>
     <string name="tunnel_auto_proxy_subtitle">Exporta ALL_PROXY / HTTP(S)_PROXY para o ouvinte SOCKS5 do túnel ativo em shells e desktops PRoot (ou use `with-tunnel &lt;cmd&gt;` sob demanda; no QEMU use 10.0.2.2:&lt;port&gt;).</string>
     <string name="tunnel_close">Fechar</string>
+    <string name="tunnel_underlay_carrier_label">Encaminhar rede subjacente por (opcional)</string>
+    <string name="tunnel_underlay_carrier_help">Liga a pares TCP/TLS através do proxy SOCKS5 de outro túnel quando os pares da LAN não estão acessíveis diretamente.</string>
+    <string name="tunnel_underlay_carrier_direct">Direto (rede do telemóvel)</string>
+    <string name="tunnel_underlay_via">via %1$s</string>
+    <string name="tunnel_underlay_network_label">Rede subjacente (opcional)</string>
+    <string name="tunnel_underlay_network_help">Associa os sockets do túnel diretamente a Wi-Fi, dados móveis ou Ethernet quando a rota predefinida do telemóvel aponta para outro destino.</string>
+    <string name="tunnel_underlay_network_default">Predefinida (rota do sistema)</string>
+    <string name="tunnel_underlay_network_wifi">Wi-Fi</string>
+    <string name="tunnel_underlay_network_cellular">Dados móveis</string>
+    <string name="tunnel_underlay_network_ethernet">Ethernet</string>
+    <string name="tunnel_underlay_on_network">em %1$s</string>
 </resources>

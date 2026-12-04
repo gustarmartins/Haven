@@ -92,8 +92,12 @@ object McpToolProviderModule {
     @Singleton
     fun provideSshKeyToolProvider(
         sshKeyRepository: SshKeyRepository,
+        knownHostDao: KnownHostDao,
+        sshSessionManager: SshSessionManager,
     ): ToolProvider = SshKeyToolProvider(
         sshKeyRepository = sshKeyRepository,
+        knownHostDao = knownHostDao,
+        sshSessionManager = sshSessionManager,
     )
 
     @Provides
@@ -251,5 +255,18 @@ object McpToolProviderModule {
         headlessSshExec = headlessSshExec,
         pendingAuthPromptHolder = pendingAuthPromptHolder,
         sessionSelectionHolder = sessionSelectionHolder,
+    )
+
+    @Provides
+    @IntoSet
+    @Singleton
+    fun provideMutinyPeerToolProvider(
+        peerRepository: sh.haven.core.data.agent.PairedMutinyPeerRepository,
+        mutinyPeerClient: sh.haven.core.tunnel.mutiny.MutinyPeerClient,
+        sshSessionManager: SshSessionManager,
+    ): ToolProvider = MutinyPeerToolProvider(
+        peerRepository = peerRepository,
+        mutinyPeerClient = mutinyPeerClient,
+        sshSessionManager = sshSessionManager,
     )
 }

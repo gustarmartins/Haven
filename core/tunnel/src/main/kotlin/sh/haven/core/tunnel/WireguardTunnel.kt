@@ -12,6 +12,7 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 
 /**
  * Kotlin-side view of the gomobile tunnel handle. The binding's classes are
@@ -35,6 +36,7 @@ internal interface WgNativeConn : AutoCloseable {
     fun read(size: Int): ByteArray?
     fun write(data: ByteArray)
     fun remoteAddrHost(): String
+    fun setDeadlineMs(timeoutMs: Long) {}
     override fun close()
 }
 
@@ -61,7 +63,12 @@ internal interface WgNativeListener : AutoCloseable {
  * touched.
  */
 internal object GomobileWgNative {
-    fun start(preparedConfig: String): WgNativeDevice = impl(Wgbridge.startTunnel(preparedConfig))
+    fun start(preparedConfig: String, networkHandle: Long = 0L): WgNativeDevice =
+        if (networkHandle != 0L) {
+            impl(Wgbridge.startTunnelOnNetwork(preparedConfig, networkHandle))
+        } else {
+            impl(Wgbridge.startTunnel(preparedConfig))
+        }
 
     fun impl(handle: GomobileHandle): WgNativeDevice = object : WgNativeDevice {
         override fun dial(host: String, port: Long, timeoutMs: Long): WgNativeConn =
@@ -88,6 +95,9 @@ private class ConnBinding(private val conn: NativeConn) : WgNativeConn {
         conn.write(data)
     }
     override fun remoteAddrHost(): String = conn.remoteAddrHost()
+    override fun setDeadlineMs(timeoutMs: Long) {
+        conn.setDeadlineMs(timeoutMs)
+    }
     override fun close() {
         conn.close()
     }
@@ -149,6 +159,8 @@ class WireguardTunnel internal constructor(
      * transition bounces the handle immediately.
      */
     private val networkKeyProvider: () -> Long = { 0L },
+    private val nativeStarterWithNetwork: ((String, Long) -> WgNativeDevice)? = null,
+    private val underlayNetworkHandleProvider: () -> Long = { 0L },
 ) : Tunnel {
 
     private val nativeLock = Any()
@@ -351,13 +363,12 @@ class WireguardTunnel internal constructor(
     }
 
     private fun launchNative(prepared: String): WgNativeDevice {
-        val starter = nativeStarter
-            ?: run {
-                val summary = summarizeConfigForLog(prepared)
-                Log.i(TAG, "Starting native WireGuard tunnel ($summary)")
-                return GomobileWgNative.start(prepared)
-            }
-        return starter(prepared)
+        val networkHandle = underlayNetworkHandleProvider()
+        nativeStarterWithNetwork?.let { return it(prepared, networkHandle) }
+        nativeStarter?.let { return it(prepared) }
+        val summary = summarizeConfigForLog(prepared)
+        Log.i(TAG, "Starting native WireGuard tunnel ($summary networkHandle=$networkHandle)")
+        return GomobileWgNative.start(prepared, networkHandle)
     }
 
     companion object {
@@ -496,6 +507,10 @@ private class NativeTunneledConnection(
     override val remoteAddress: String?
         get() = runCatching { conn.remoteAddrHost() }.getOrNull()?.takeIf { it.isNotBlank() }
 
+    override fun setSoTimeoutMs(timeoutMs: Int) {
+        runCatching { conn.setDeadlineMs(timeoutMs.toLong()) }
+    }
+
     override val inputStream: InputStream = object : InputStream() {
         private var eof = false
 
@@ -510,7 +525,10 @@ private class NativeTunneledConnection(
             if (len == 0) return 0
             val bytes = try {
                 conn.read(len)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (isTunnelTimeoutException(e)) {
+                    throw SocketTimeoutException(e.message ?: "WireGuard read timed out")
+                }
                 eof = true
                 return -1
             }

@@ -50,6 +50,13 @@
 
     <!-- Terminal section -->
     <string name="settings_session_persistence_title">সেশন স্থায়িত্ব</string>
+    <string name="settings_default_address_family_title">ডিফল্ট অ্যাড্রেস ফ্যামিলি</string>
+    <string name="settings_default_address_family_subtitle">নতুন SSH সংযোগের জন্য</string>
+    <string name="settings_address_family_auto">অটো</string>
+    <string name="settings_address_family_ipv4_only">শুধু IPv4</string>
+    <string name="settings_address_family_ipv6_only">শুধু IPv6</string>
+    <string name="settings_address_family_ipv6_preferred">IPv6 পছন্দসই</string>
+    <string name="settings_address_family_ipv4_preferred">IPv4 পছন্দসই</string>
     <string name="settings_session_persistence_none">নেই</string>
     <string name="settings_font_size_title">টার্মিনাল ফন্ট সাইজ</string>
     <string name="settings_font_size_subtitle">%1$dsp</string>
@@ -274,6 +281,8 @@
     <string name="settings_toolbar_key_scale">কী স্কেল: %1$d%%</string>
     <string name="settings_toolbar_uniform_grid">অভিন্ন কী গ্রিড</string>
     <string name="settings_toolbar_uniform_grid_desc">প্রতিটি কী Termux-এর মতো সমান প্রস্থের ঘরে বসে; লম্বা লেবেল ভাঁজ হয়ে যায়। পাশে স্ক্রল নেই।</string>
+    <string name="settings_toolbar_haptic_feedback">হ্যাপটিক ফিডব্যাক</string>
+    <string name="settings_toolbar_haptic_feedback_desc">টুলবার কী ট্যাপ করলে হালকা কম্পন। সিস্টেমের হ্যাপটিক সেটিং মেনে চলে।</string>
     <string name="settings_terminal_font_title">টার্মিনাল ফন্ট</string>
     <string name="settings_terminal_font_default_label">Hack Nerd Font Mono (ডিফল্ট)</string>
     <string name="settings_terminal_font_custom_fmt">কাস্টম: %1$s</string>
@@ -296,7 +305,7 @@
     <string name="settings_keyboard_mode_subtitle_custom">Custom — ব্যবহারকারী-নির্বাচিত EditorInfo ফ্ল্যাগ</string>
     <string name="settings_keyboard_mode_subtitle_secure">Secure — ডিফল্ট, autocorrect দমন করে</string>
     <string name="settings_keyboard_mode_secure_label">Secure (ডিফল্ট)</string>
-    <string name="settings_keyboard_mode_secure_desc">গোপনীয়তা ফ্ল্যাগ সহ সফটওয়্যার কীবোর্ড: Gboard মাইক, autocorrect, swipe typing ও writing-assist দমন করা। পাসওয়ার্ড টাইপের জন্য সেরা; Bluetooth কীবোর্ডেও কাজ করে।</string>
+    <string name="settings_keyboard_mode_secure_desc">গোপনীয়তা ফ্ল্যাগ সহ সফটওয়্যার কীবোর্ড: Gboard মাইক, autocorrect, swipe typing ও writing-assist দমন করা। পাসওয়ার্ড টাইপের জন্য সেরা; Bluetooth কীবোর্ডেও কাজ করে। এই মোডে চীনা/জাপানি/কোরিয়ান composition নিষ্ক্রিয়। CJK ইনপুটের জন্য টুলবারের 中 (compose) টগল বা Standard মোড ব্যবহার করুন।</string>
     <string name="settings_keyboard_mode_standard_label">Standard</string>
     <string name="settings_keyboard_mode_standard_desc">সম্পূর্ণ Gboard সুবিধা — ভয়েস ইনপুট, swipe typing, autocorrect, শব্দ prediction। Secure মোডে কীবোর্ড কাজ না করলে বা autocorrect চাইলে এটি বেছে নিন।</string>
     <string name="settings_keyboard_mode_raw_label">Raw — Bluetooth/USB শুধু</string>
@@ -308,6 +317,8 @@
     <string name="settings_ctrl_shift_v_subtitle">হার্ডওয়্যার কীবোর্ড Ctrl+Shift+V Android ক্লিপবোর্ড থেকে পেস্ট করে। বন্ধ থাকলে কী রিমোট শেলে পাঠায়।</string>
     <string name="settings_auto_show_keyboard_title">টার্মিনাল খোলার সময় কীবোর্ড দেখান</string>
     <string name="settings_auto_show_keyboard_subtitle">একটি টার্মিনাল সেশন খুললে বা বদলালে সফট কীবোর্ড স্বয়ংক্রিয়ভাবে ওঠে। শুধু-পড়ার সেশনে এটি নিচে রাখতে অফ করুন; টুলবারের কীবোর্ড কী ও ডাবল-ট্যাপ দিয়ে যেকোনো সময় তোলা যায়</string>
+    <string name="settings_default_compose_mode_title">ডিফল্ট CJK compose মোড</string>
+    <string name="settings_default_compose_mode_subtitle">চীনা/জাপানি/কোরিয়ান ইনপুটের জন্য প্রতি সেশনে 中 টগল না করে নতুন টার্মিনাল সেশন compose (中) মোডে শুরু করুন। টুলবারের 中 কী প্রতি সেশনে এটি বন্ধ করতে পারে</string>
 
     <!-- Navigation Tabs dialog -->
 
@@ -343,9 +354,9 @@
     <string name="settings_reverse_tunnel_subtitle_set">\"%1$s\"-এ টানেল করা — WiFi পরিবর্তন ও অ্যাপ রিস্টার্টে টিকে থাকে</string>
     <string name="settings_reverse_tunnel_subtitle_unset">সেট করা নেই — endpoint শুধু ডিভাইসে পৌঁছানো যায়</string>
     <string name="settings_reverse_tunnel_none">কোনোটি নয় (শুধু ডিভাইসে)</string>
-    <string name="settings_mcp_wireguard_title">WireGuard টানেলে প্রকাশ করুন</string>
-    <string name="settings_mcp_wireguard_subtitle_on">চালু — সক্রিয় WireGuard টানেলে &lt;wg-ip&gt;:8730-এও পৌঁছানো যায়</string>
-    <string name="settings_mcp_wireguard_subtitle_off">বন্ধ — সক্রিয় WireGuard টানেলে endpoint পৌঁছাতে চালু করুন</string>
+    <string name="settings_mcp_wireguard_title">Haven টানেলে উন্মুক্ত করুন</string>
+    <string name="settings_mcp_wireguard_subtitle_on">সক্রিয় — নির্বাচিত WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN বা AnyConnect টানেলে পৌঁছানো যাবে</string>
+    <string name="settings_mcp_wireguard_subtitle_off">নিষ্ক্রিয় — Haven টানেলে MCP চালু করতে অন করুন</string>
     <string name="settings_mcp_lan_title">Wi-Fi/LAN-এ প্রকাশ করুন</string>
     <string name="settings_mcp_lan_subtitle_on">চালু — স্থানীয় নেটওয়ার্কে &lt;device-lan-ip&gt;:8730-এও পৌঁছানো যায়</string>
     <string name="settings_mcp_lan_subtitle_off">বন্ধ — একই Wi-Fi/LAN-এর ডিভাইস থেকে সরাসরি পৌঁছাতে চালু করুন</string>
@@ -505,6 +516,11 @@
     </plurals>
     <string name="settings_hide_nav_bar_in_terminal_title">টার্মিনালে অ্যাপ ট্যাব বার লুকান</string>
     <string name="settings_hide_nav_bar_in_terminal_subtitle">টার্মিনাল স্ক্রিনে Haven-এর নিচের ট্যাব বার লুকায়। Android-এর স্ট্যাটাস ও নেভিগেশন বার দৃশ্যমান থাকে।</string>
+    <string name="settings_shortcut_toolbar_title">শর্টকাট টুলবার</string>
+    <string name="settings_shortcut_toolbar_subtitle">টার্মিনালের নিচে অতিরিক্ত কী সারি। ভৌত কীবোর্ড সংযুক্ত থাকলে স্বয়ংক্রিয় সেগুলো লুকায়।</string>
+    <string name="settings_shortcut_toolbar_show">সবসময় দেখান</string>
+    <string name="settings_shortcut_toolbar_auto">স্বয়ংক্রিয়</string>
+    <string name="settings_shortcut_toolbar_hide">সবসময় লুকান</string>
     <string name="settings_credential_keystore_broken_title">ক্রেডেনশিয়াল স্টোরেজ অনুপলব্ধ</string>
     <string name="settings_credential_keystore_broken_subtitle">এই ডিভাইসের কীস্টোর Haven-এর ক্রেডেনশিয়াল কী হারিয়েছে। সংরক্ষিত পাসওয়ার্ড পড়া যাবে না এবং নতুন সংরক্ষণ করা যাবে না। মেরামত করতে ট্যাপ করুন।</string>
     <string name="settings_credential_reset_title">ক্রেডেনশিয়াল স্টোরেজ মেরামত করবেন?</string>
@@ -564,6 +580,8 @@ Haven-এ ইম্মদ্য সংরক্ষিত প্রত্যে�
     <string name="settings_sudo_prompt_detection_subtitle">[sudo] এবং doas প্রম্পটে বায়োমেট্রিক অটোফিল অফার করে। পাসওয়ার্ড এই ডিভাইসের Android Keystore-এ এনক্রিপ্ট করা থাকে, প্রতিবার ব্যবহারে বায়োমেট্রিক আনলক প্রয়োজন হয় এবং কখনোই AI/MCP টুলে প্রকাশ করা হয় না।</string>
     <string name="settings_root_files_title">Root (/) ফাইল ব্রাউজার</string>
     <string name="settings_root_files_subtitle">Files-এ একটি Root (/) ট্যাব দেখায় যা কেবল খোলা হলেই su অনুরোধ করে। ডিফল্টভাবে বন্ধ এবং MCP টুল থেকে বিচ্ছিন্ন।</string>
+    <string name="settings_root_shell_init_mnt_ns_title">রুট শেল: init মাউন্ট নেমস্পেস ব্যবহার করুন</string>
+    <string name="settings_root_shell_init_mnt_ns_subtitle">রুট করা Android Shell সেশনের জন্য nsenter -t 1 -m দিয়ে Android init (PID 1)-এর মাউন্ট নেমস্পেসে প্রবেশ করুন। ডিফল্টভাবে বন্ধ; উপলব্ধ না হলে বা বাধা পেলে সাধারণ অবস্থায় ফিরে আসে।</string>
 
     <!-- Offline user guide (#833) -->
     <string name="settings_user_guide_title">ব্যবহারকারী নির্দেশিকা</string>
@@ -599,4 +617,48 @@ Haven-এ ইম্মদ্য সংরক্ষিত প্রত্যে�
     <string name="settings_mcp_https_p12_imported_toast">কাস্টম HTTPS সার্টিফিকেট ইমপোর্ট হয়েছে</string>
     <string name="settings_mcp_https_p12_import_failed_toast">PKCS#12 বান্ডিল ইমপোর্ট করা যায়নি: %1$s</string>
     <string name="settings_mcp_https_p12_cleared_toast">স্বয়ংক্রিয় রুট CA-তে ফিরে যাওয়া হয়েছে</string>
+    <string name="settings_update_view_changelog_subtitle">রিলিজ নোট পড়তে বা রিলিজ পেজ খুলতে ট্যাপ করুন</string>
+    <string name="settings_update_changelog_dialog_title">%1$s-এ নতুন কী আছে</string>
+    <string name="settings_update_changelog_empty">এই বিল্ডের সাথে কোনো রিলিজ নোট যুক্ত করা হয়নি।</string>
+    <string name="settings_update_open_github_release">রিলিজ পেজ খুলুন</string>
+    <string name="settings_update_fdroid_subtitle">F-Droid থেকে ইনস্টল করা — F-Droid-এ Haven খুলতে ট্যাপ করুন</string>
+    <string name="settings_about_rolling_release">সমাধান প্রস্তুত হলেই Haven রোলিং রিলিজ প্রকাশ করে; আপডেট করার আগে রিলিজ নোট দেখে নিন।</string>
+    <string name="settings_update_download_install">ডাউনলোড ও ইনস্টল</string>
+    <string name="settings_update_downloading_pct">ডাউনলোড ও যাচাই হচ্ছে… %1$d%%</string>
+    <string name="settings_update_downloading">ডাউনলোড ও যাচাই হচ্ছে…</string>
+    <string name="settings_update_installed_shizuku">Shizuku দিয়ে আপডেট ইনস্টল হয়েছে। শেষ করতে Haven পুনরায় চালু করুন।</string>
+    <string name="settings_update_installer_opened">যাচাইকৃত APK সিস্টেম ইনস্টলারে পাঠানো হয়েছে।</string>
+    <string name="settings_update_install_failed">আপডেট ব্যর্থ: %1$s</string>
+    <string name="settings_mcp_tunnel_url_title">টানেল MCP URL কপি করুন</string>
+    <string name="settings_mcp_tunnel_carrier_title">ক্যারিয়ার টানেল</string>
+    <string name="settings_mcp_tunnel_carrier_auto">স্বয়ংক্রিয় (প্রথম সক্রিয় টানেল)</string>
+    <string name="settings_mcp_tunnel_tls_title">টানেল TLS মোড</string>
+    <string name="settings_mcp_tunnel_tls_auto">স্বয়ংক্রিয় (E2E ওভারলেতে HTTP, OpenVPN/AnyConnect-এ HTTPS)</string>
+    <string name="settings_mcp_tunnel_tls_always">সর্বদা HTTPS (TLS) আবশ্যক</string>
+    <string name="settings_mcp_tunnel_allowlist_title">অনুমোদিত টানেল পিয়ার IP / CIDR</string>
+    <string name="settings_mcp_tunnel_allowlist_any">বাউন্ড টানেলের যেকোনো পিয়ার</string>
+    <string name="settings_mcp_tunnel_allowlist_hint">কমা-বিচ্ছিন্ন IPv4/IPv6 ঠিকানা বা CIDR প্রিফিক্স (খালি রাখলে টানেলের সব পিয়ার অনুমোদিত)।</string>
+    <string name="settings_mcp_allow_pairings_title">নতুন MCP পেয়ারিং অনুমোদন করুন</string>
+    <string name="settings_mcp_allow_pairings_on">আনলকড — নতুন ক্লায়েন্ট ডিভাইসে অনুমোদনের প্রম্পট দেখাবে</string>
+    <string name="settings_mcp_allow_pairings_off">লকড — নতুন পেয়ারিং অনুরোধ প্রত্যাখ্যাত হবে; পেয়ার করা টোকেন কাজ করবে</string>
+    <string name="settings_mutiny_pair_title">Mutiny ডেস্কটপ পেয়ার করুন</string>
+    <string name="settings_mutiny_pair_subtitle">সেশন শেয়ার করতে Haven টানেল বা SSH ফরোয়ার্ডে Mutiny ডেস্কটপে যুক্ত হোন</string>
+    <string name="settings_mutiny_pairing_wait">Mutiny ডেস্কটপে অনুমোদনের অপেক্ষায়…</string>
+    <string name="settings_mutiny_revoke">Mutiny পিয়ার বাতিল করুন</string>
+    <string name="settings_mutiny_field_label">পিয়ার লেবেল</string>
+    <string name="settings_mutiny_field_url">Mutiny HTTP MCP URL</string>
+    <string name="settings_mutiny_direct_loopback">সরাসরি লুপব্যাক / ওভারলে IP</string>
+    <string name="settings_mutiny_field_token">প্রি-শেয়ার্ড টোকেন (ঐচ্ছিক — ট্যাপ-টু-পেয়ারের জন্য খালি রাখুন)</string>
+    <string name="settings_mutiny_pair_action">পেয়ার</string>
+    <string name="settings_mutiny_paired_toast">Mutiny (%1$s)-এর সাথে পেয়ার হয়েছে</string>
+    <string name="settings_ssh_refuse_rsa_title">ডিফল্টভাবে RSA SSH অ্যালগরিদম প্রত্যাখ্যান করুন</string>
+    <string name="settings_ssh_refuse_rsa_subtitle">প্রতিটি সংযোগে আলাদাভাবে নির্ধারণ না করলে SSH প্রোফাইলে RSA নিষিদ্ধ করুন</string>
+    <string name="settings_ssh_require_pq_kex_title">ডিফল্টভাবে পোস্ট-কোয়ান্টাম SSH KEX বাধ্যতামূলক করুন</string>
+    <string name="settings_ssh_require_pq_kex_subtitle">প্রতিটি সংযোগে আলাদাভাবে নির্ধারণ না করলে mlkem768x25519 বা sntrup761x25519 বাধ্যতামূলক করুন</string>
+    <string name="settings_desktop_scroll_speed_title">ডেস্কটপে দুই আঙুলে স্ক্রলের গতি</string>
+    <string name="settings_desktop_scroll_speed_subtitle">%1$.2f× — দুই আঙুলে স্ক্রল দূরবর্তী পৃষ্ঠাকে কতটা সরায়</string>
+    <string name="settings_desktop_scroll_speed_value">%1$.2f×</string>
+    <string name="settings_desktop_scroll_speed_hint">বেশি মান প্রতি সোয়াইপে বেশি দূর স্ক্রল করে। ডেস্কটপ টুলবারের দুই আঙুল মোড স্ক্রলে সেট থাকলে প্রযোজ্য।</string>
+    <string name="settings_desktop_scroll_inertia_title">ডেস্কটপ স্ক্রল মোমেন্টাম</string>
+    <string name="settings_desktop_scroll_inertia_subtitle">দুই আঙুলে দ্রুত সোয়াইপ করলে দূরবর্তী স্ক্রল চলতে থাকে এবং ধীরে থামে, ল্যাপটপ ট্র্যাকপ্যাডের মতো</string>
 </resources>

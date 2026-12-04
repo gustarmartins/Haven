@@ -88,6 +88,7 @@ fun DesktopScreen(
     onRdpChipAnchorChange: (sh.haven.core.data.preferences.RdpChipAnchor) -> Unit = {},
     navBlockMode: NavBlockMode = NavBlockMode.ALIGNED,
     toolbarUniformGrid: Boolean = false,
+    toolbarHapticFeedback: Boolean = true,
     toolbarMinKeyWidth: Int = 0,
     /** Same toolbar_key_scale pref the terminal toolbar reads; wires the wayland desktop toolbar to #641's key scale. */
     toolbarKeyScale: Float = 1f,
@@ -292,6 +293,7 @@ fun DesktopScreen(
                                 toolbarLayout = toolbarLayout,
                                 navBlockMode = navBlockMode,
                                 toolbarUniformGrid = toolbarUniformGrid,
+                                toolbarHapticFeedback = toolbarHapticFeedback,
                                 toolbarMinKeyWidth = toolbarMinKeyWidth,
                                 toolbarKeyScale = toolbarKeyScale,
                                 editModeControlsPlacement = editModeControlsPlacement,
@@ -338,66 +340,141 @@ fun DesktopScreen(
                             )
                         }
 
-                        is DesktopTab.Rdp -> RdpSessionContent(
-                            protocolLabel = tab.protocol,
-                            connected = tab.connected,
-                            frame = tab.frame,
-                            frameSeq = tab.frameSeq,
-                            error = tab.error,
-                            toolbarLayout = toolbarLayout,
-                            navBlockMode = navBlockMode,
-                            toolbarUniformGrid = toolbarUniformGrid,
-                            toolbarMinKeyWidth = toolbarMinKeyWidth,
-                            toolbarKeyScale = toolbarKeyScale,
-                            editModeControlsPlacement = editModeControlsPlacement,
-                            snippetLibrary = snippetLibrary,
-                            onToolbarLayoutChanged = onToolbarLayoutChanged,
-                            onSnippetLibraryChanged = onSnippetLibraryChanged,
-                            onOpenToolbarSettings = onOpenToolbarSettings,
-                            chipAnchor = rdpChipAnchor,
-                            onChipAnchorChange = onRdpChipAnchorChange,
-                            onTap = { x, y -> desktopViewModel.sendClick(x, y) },
-                            onMiddleClick = { x, y -> desktopViewModel.sendClick(x, y, button = 2) },
-                            onRightClick = { x, y -> desktopViewModel.sendClick(x, y, button = 3) },
-                            onDragStart = { x, y ->
-                                desktopViewModel.sendPointer(x, y)
-                                desktopViewModel.pressButton(1)
-                            },
-                            onDrag = { x, y -> desktopViewModel.sendPointer(x, y) },
-                            onDragEnd = { desktopViewModel.releaseButton(1) },
-                            onScrollUp = { desktopViewModel.scrollUp() },
-                            onScrollDown = { desktopViewModel.scrollDown() },
-                            onPressButton = { btn -> desktopViewModel.pressButton(btn) },
-                            onReleaseButton = { btn -> desktopViewModel.releaseButton(btn) },
-                            onTypeChar = { ch ->
-                                sh.haven.feature.rdp.typeRdpChar(
-                                    ch = ch,
-                                    sendKey = { sc, pressed -> desktopViewModel.sendRdpKey(sc, pressed) },
-                                    sendUnicode = { codepoint -> desktopViewModel.typeRdpUnicode(codepoint) },
-                                    layoutKlid = tab.keyboardLayoutKlid,
-                                )
-                            },
-                            onTypeText = { text -> desktopViewModel.typeRdpText(text) },
-                            onSendClipboard = { text -> desktopViewModel.sendRdpClipboardText(text) },
-                            onKeyDown = { scancode -> desktopViewModel.sendRdpKey(scancode, true) },
-                            onKeyUp = { scancode -> desktopViewModel.sendRdpKey(scancode, false) },
-                            onDisconnect = { desktopViewModel.closeTab(tab.id) },
-                            onFullscreenChanged = onFullscreenChanged,
-                            cursor = tab.cursor,
-                            pointerPos = tab.pointerPos,
-                            inputMode = inputMode,
-                            onSetInputMode = onSetInputMode,
-                            touchpadSensitivity = touchpadSensitivity,
-                            onSetTouchpadSensitivity = onSetTouchpadSensitivity,
-                            mouseGestures = mouseGestures,
-                            onTouchFrame = { contacts -> desktopViewModel.sendRdpTouchFrame(contacts) },
-                            onCancelTouches = { desktopViewModel.cancelRdpTouches() },
-                            currentOrientation = desktopOrientation,
-                            onCycleOrientation = { desktopViewModel.cycleDesktopOrientation() },
-                            onRetry = { desktopViewModel.retryTab(tab.id) },
-                            isActive = isActive,
-                            sessionKey = tab.id,
-                        )
+                        is DesktopTab.Rdp -> {
+                            val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+                            val remoteClip by tab.remoteClipboard.collectAsState()
+                            LaunchedEffect(remoteClip) {
+                                val text = remoteClip
+                                if (!text.isNullOrEmpty()) {
+                                    clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(text))
+                                    tab._remoteClipboard.value = null
+                                }
+                            }
+                            if (tab.clipboardEnabled) {
+                                val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                                val connectedState by tab.connected.collectAsState()
+                                LaunchedEffect(tab.id, connectedState) {
+                                    if (connectedState) {
+                                        val localText = clipboardManager.getText()?.text
+                                        if (!localText.isNullOrEmpty()) {
+                                            desktopViewModel.sendRdpClipboardText(localText)
+                                        }
+                                    }
+                                }
+                                androidx.compose.runtime.DisposableEffect(lifecycleOwner, tab.id) {
+                                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                            val localText = clipboardManager.getText()?.text
+                                            if (!localText.isNullOrEmpty()) {
+                                                desktopViewModel.sendRdpClipboardText(localText)
+                                            }
+                                        }
+                                    }
+                                    lifecycleOwner.lifecycle.addObserver(observer)
+                                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                                }
+                            }
+                            if (tab.locationEnabled) {
+                                val rdpLocationPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+                                ) { grants ->
+                                    if (grants.values.any { it }) {
+                                        tab.session.ensureLocationForwarding()
+                                    }
+                                }
+                                LaunchedEffect(tab.id) {
+                                    if (!tab.session.ensureLocationForwarding()) {
+                                        rdpLocationPermLauncher.launch(
+                                            arrayOf(
+                                                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            if (tab.cameraEnabled) {
+                                val rdpCameraPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                                ) { _ -> }
+                                LaunchedEffect(tab.id) {
+                                    if (!tab.session.hasCameraPermission()) {
+                                        rdpCameraPermLauncher.launch(android.Manifest.permission.CAMERA)
+                                    }
+                                }
+                            }
+                            if (tab.microphoneEnabled) {
+                                val rdpMicPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                                ) { _ -> }
+                                LaunchedEffect(tab.id) {
+                                    if (!tab.session.hasMicrophonePermission()) {
+                                        rdpMicPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            }
+                            RdpSessionContent(
+                                protocolLabel = tab.protocol,
+                                connected = tab.connected,
+                                frame = tab.frame,
+                                frameSeq = tab.frameSeq,
+                                error = tab.error,
+                                toolbarLayout = toolbarLayout,
+                                navBlockMode = navBlockMode,
+                                toolbarUniformGrid = toolbarUniformGrid,
+                                toolbarHapticFeedback = toolbarHapticFeedback,
+                                toolbarMinKeyWidth = toolbarMinKeyWidth,
+                                toolbarKeyScale = toolbarKeyScale,
+                                editModeControlsPlacement = editModeControlsPlacement,
+                                snippetLibrary = snippetLibrary,
+                                onToolbarLayoutChanged = onToolbarLayoutChanged,
+                                onSnippetLibraryChanged = onSnippetLibraryChanged,
+                                onOpenToolbarSettings = onOpenToolbarSettings,
+                                chipAnchor = rdpChipAnchor,
+                                onChipAnchorChange = onRdpChipAnchorChange,
+                                onTap = { x, y -> desktopViewModel.sendClick(x, y) },
+                                onMiddleClick = { x, y -> desktopViewModel.sendClick(x, y, button = 2) },
+                                onRightClick = { x, y -> desktopViewModel.sendClick(x, y, button = 3) },
+                                onDragStart = { x, y ->
+                                    desktopViewModel.sendPointer(x, y)
+                                    desktopViewModel.pressButton(1)
+                                },
+                                onDrag = { x, y -> desktopViewModel.sendPointer(x, y) },
+                                onDragEnd = { desktopViewModel.releaseButton(1) },
+                                onScrollUp = { desktopViewModel.scrollUp() },
+                                onScrollDown = { desktopViewModel.scrollDown() },
+                                onPressButton = { btn -> desktopViewModel.pressButton(btn) },
+                                onReleaseButton = { btn -> desktopViewModel.releaseButton(btn) },
+                                onTypeChar = { ch ->
+                                    sh.haven.feature.rdp.typeRdpChar(
+                                        ch = ch,
+                                        sendKey = { sc, pressed -> desktopViewModel.sendRdpKey(sc, pressed) },
+                                        sendUnicode = { codepoint -> desktopViewModel.typeRdpUnicode(codepoint) },
+                                        layoutKlid = tab.keyboardLayoutKlid,
+                                    )
+                                },
+                                onTypeText = { text -> desktopViewModel.typeRdpText(text) },
+                                onSendClipboard = { text -> desktopViewModel.sendRdpClipboardText(text) },
+                                onKeyDown = { scancode -> desktopViewModel.sendRdpKey(scancode, true) },
+                                onKeyUp = { scancode -> desktopViewModel.sendRdpKey(scancode, false) },
+                                onDisconnect = { desktopViewModel.closeTab(tab.id) },
+                                onFullscreenChanged = onFullscreenChanged,
+                                cursor = tab.cursor,
+                                pointerPos = tab.pointerPos,
+                                inputMode = inputMode,
+                                onSetInputMode = onSetInputMode,
+                                touchpadSensitivity = touchpadSensitivity,
+                                onSetTouchpadSensitivity = onSetTouchpadSensitivity,
+                                mouseGestures = mouseGestures,
+                                onTouchFrame = { contacts -> desktopViewModel.sendRdpTouchFrame(contacts) },
+                                onCancelTouches = { desktopViewModel.cancelRdpTouches() },
+                                currentOrientation = desktopOrientation,
+                                onCycleOrientation = { desktopViewModel.cycleDesktopOrientation() },
+                                onRetry = { desktopViewModel.retryTab(tab.id) },
+                                isActive = isActive,
+                                sessionKey = tab.id,
+                            )
+                        }
 
                         // SPICE reuses the RDP content renderer: a bitmap canvas
                         // + PC set-1 scancode keyboard, which SPICE also uses.
@@ -410,6 +487,7 @@ fun DesktopScreen(
                             toolbarLayout = toolbarLayout,
                             navBlockMode = navBlockMode,
                             toolbarUniformGrid = toolbarUniformGrid,
+                            toolbarHapticFeedback = toolbarHapticFeedback,
                             toolbarMinKeyWidth = toolbarMinKeyWidth,
                             toolbarKeyScale = toolbarKeyScale,
                             editModeControlsPlacement = editModeControlsPlacement,
@@ -475,6 +553,7 @@ fun DesktopScreen(
                             toolbarLayout = toolbarLayout,
                             navBlockMode = navBlockMode,
                             toolbarUniformGrid = toolbarUniformGrid,
+                            toolbarHapticFeedback = toolbarHapticFeedback,
                             toolbarMinKeyWidth = toolbarMinKeyWidth,
                             toolbarKeyScale = toolbarKeyScale,
                             editModeControlsPlacement = editModeControlsPlacement,
@@ -526,6 +605,7 @@ fun DesktopScreen(
                             toolbarLayout = toolbarLayout,
                             navBlockMode = navBlockMode,
                             uniformGrid = toolbarUniformGrid,
+                            hapticFeedback = toolbarHapticFeedback,
                             keyScale = toolbarKeyScale,
                             onFullscreenChanged = onFullscreenChanged,
                         )

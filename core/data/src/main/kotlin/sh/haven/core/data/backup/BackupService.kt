@@ -133,7 +133,15 @@ class BackupService @Inject constructor(
                 put("rdpSshForward", p.rdpSshForward)
                 put("rdpSshProfileId", p.rdpSshProfileId ?: JSONObject.NULL)
                 put("rdpUseNla", p.rdpUseNla)
+                put("rdpUseKerberos", p.rdpUseKerberos)
+                put("rdpKdcUrl", p.rdpKdcUrl ?: JSONObject.NULL)
                 put("rdpColorDepth", p.rdpColorDepth)
+                put("rdpClipboard", p.rdpClipboard)
+                put("rdpAudioMode", p.rdpAudioMode)
+                put("rdpSharedFolderUri", p.rdpSharedFolderUri ?: JSONObject.NULL)
+                put("rdpLocation", p.rdpLocation)
+                put("rdpCamera", p.rdpCamera)
+                put("rdpMicrophone", p.rdpMicrophone)
                 put("smbPort", p.smbPort)
                 put("smbShare", p.smbShare ?: JSONObject.NULL)
                 put("smbDomain", p.smbDomain ?: JSONObject.NULL)
@@ -156,6 +164,11 @@ class BackupService @Inject constructor(
                 put("rcloneProvider", p.rcloneProvider ?: JSONObject.NULL)
                 put("useAndroidShell", p.useAndroidShell)
                 put("localShellMode", p.localShellMode ?: JSONObject.NULL)
+                put("localShellRoot", p.localShellRoot)
+                put("localWorkingDir", p.localWorkingDir ?: JSONObject.NULL)
+                put("localColorPrompt", p.localColorPrompt)
+                put("localCustomPs1", p.localCustomPs1 ?: JSONObject.NULL)
+                put("localShellCommand", p.localShellCommand ?: JSONObject.NULL)
                 put("forwardAgent", p.forwardAgent)
                 put("reticulumNetworkName", p.reticulumNetworkName ?: JSONObject.NULL)
                 put("reticulumPassphrase", p.reticulumPassphrase ?: JSONObject.NULL)
@@ -769,7 +782,17 @@ class BackupService @Inject constructor(
                             rdpSshForward = c.optBoolean("rdpSshForward", false),
                             rdpSshProfileId = c.optStringOrNull("rdpSshProfileId"),
                             rdpUseNla = c.optBoolean("rdpUseNla", true),
+                            rdpUseKerberos = c.optBoolean("rdpUseKerberos", false),
+                            rdpKdcUrl = c.optStringOrNull("rdpKdcUrl"),
                             rdpColorDepth = c.optInt("rdpColorDepth", 32),
+                            rdpClipboard = c.optBoolean("rdpClipboard", false),
+                            rdpAudioMode = ConnectionProfile.RdpAudioMode.fromRaw(
+                                c.optStringOrNull("rdpAudioMode"),
+                            ).name,
+                            rdpSharedFolderUri = c.optStringOrNull("rdpSharedFolderUri"),
+                            rdpLocation = c.optBoolean("rdpLocation", false),
+                            rdpCamera = c.optBoolean("rdpCamera", false),
+                            rdpMicrophone = c.optBoolean("rdpMicrophone", false),
                             smbPort = c.optInt("smbPort", 445),
                             smbShare = c.optStringOrNull("smbShare"),
                             smbDomain = c.optStringOrNull("smbDomain"),
@@ -794,6 +817,11 @@ class BackupService @Inject constructor(
                             localShellMode = c.optStringOrNull("localShellMode")?.takeIf { raw ->
                                 ConnectionProfile.LocalShellMode.entries.any { it.name == raw }
                             },
+                            localShellRoot = c.optBoolean("localShellRoot", false),
+                            localWorkingDir = c.optStringOrNull("localWorkingDir")?.trim()?.ifEmpty { null },
+                            localColorPrompt = c.optBoolean("localColorPrompt", false),
+                            localCustomPs1 = c.optStringOrNull("localCustomPs1")?.ifEmpty { null },
+                            localShellCommand = c.optStringOrNull("localShellCommand")?.trim()?.ifEmpty { null },
                             prootDistroId = c.optStringOrNull("prootDistroId"),
                             forwardAgent = c.optBoolean("forwardAgent", false),
                             addressFamily = c.optString("addressFamily", "AUTO"),

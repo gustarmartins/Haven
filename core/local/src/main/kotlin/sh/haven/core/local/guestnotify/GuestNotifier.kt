@@ -1,11 +1,13 @@
 package sh.haven.core.local.guestnotify
 
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
+import sh.haven.core.local.R
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -37,13 +39,19 @@ class GuestNotifier @Inject constructor(
 
     private val nextId = AtomicInteger(50_000)
 
+    // POST_NOTIFICATIONS is guarded at runtime: areNotificationsEnabled() below
+    // returns false when the permission (or the channel) is off, and a revocation
+    // between that check and notify() is caught as SecurityException. Lint does
+    // not recognise areNotificationsEnabled() as a permission guard for
+    // NotificationManagerCompat.notify, hence the suppression.
+    @SuppressLint("MissingPermission")
     fun post(title: String, body: String): PostResult {
         val mgr = NotificationManagerCompat.from(context)
         if (!mgr.areNotificationsEnabled()) return PostResult.Disabled
         ensureChannel()
         val id = nextId.getAndIncrement()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_guest_notify)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

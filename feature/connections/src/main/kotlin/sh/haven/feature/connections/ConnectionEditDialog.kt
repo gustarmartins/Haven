@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +97,7 @@ import sh.haven.core.data.preferences.UserPreferencesRepository
 import sh.haven.core.rclone.RCLONE_OAUTH_PROVIDERS
 import sh.haven.core.knock.KnockSequence
 import sh.haven.core.spa.SpaConfig
+import sh.haven.core.ssh.LegacyHostKeyFallback
 import sh.haven.feature.tunnel.CloudflareAccessLoginContract
 import sh.haven.feature.tunnel.CloudflareInlineFields
 import sh.haven.feature.tunnel.TunnelViewModel
@@ -171,6 +173,7 @@ fun ConnectionEditDialog(
      */
     onManageTunnels: ((preselect: sh.haven.core.data.db.entities.TunnelConfigType?) -> Unit)? = null,
     globalSessionManagerLabel: String = "None",
+    defaultAddressFamily: String = "AUTO",
     subnetScanning: Boolean = false,
     smbSubnetScanning: Boolean = false,
     reticulumScanning: Boolean = false,
@@ -299,7 +302,20 @@ fun ConnectionEditDialog(
     var rdpSshForward by rememberSaveable { mutableStateOf(existing?.rdpSshForward ?: false) }
     var rdpSshProfileId by rememberSaveable { mutableStateOf(existing?.rdpSshProfileId) }
     var rdpUseNla by rememberSaveable { mutableStateOf(existing?.rdpUseNla ?: true) }
+    var rdpUseKerberos by rememberSaveable { mutableStateOf(existing?.rdpUseKerberos ?: false) }
+    var rdpKdcUrl by rememberSaveable { mutableStateOf(existing?.rdpKdcUrl ?: "") }
     var rdpColorDepth by rememberSaveable { mutableStateOf(existing?.rdpColorDepth ?: 32) }
+    var rdpClipboard by rememberSaveable { mutableStateOf(existing?.rdpClipboard ?: false) }
+    var rdpAudioMode by rememberSaveable {
+        mutableStateOf(
+            existing?.resolvedRdpAudioMode?.name
+                ?: ConnectionProfile.RdpAudioMode.PLAY_ON_DEVICE.name,
+        )
+    }
+    var rdpSharedFolderUri by rememberSaveable { mutableStateOf(existing?.rdpSharedFolderUri) }
+    var rdpLocation by rememberSaveable { mutableStateOf(existing?.rdpLocation ?: false) }
+    var rdpCamera by rememberSaveable { mutableStateOf(existing?.rdpCamera ?: false) }
+    var rdpMicrophone by rememberSaveable { mutableStateOf(existing?.rdpMicrophone ?: false) }
     var spicePassword by rememberSaveable { mutableStateOf(existing?.spicePassword ?: "") }
     var spiceSshForward by rememberSaveable {
         mutableStateOf(existing?.let { strictTunnelInitialEnabled(it.connectionType, "SPICE", it.spiceSshForward, it.spiceSshProfileId) } ?: false)
@@ -425,6 +441,11 @@ fun ConnectionEditDialog(
     }
     val useAndroidShell = localShellMode == "ANDROID_SHELL"
     val isProotShell = localShellMode == "PROOT"
+    var localShellRoot by rememberSaveable { mutableStateOf(existing?.localShellRoot ?: false) }
+    var localWorkingDir by rememberSaveable { mutableStateOf(existing?.localWorkingDir ?: "") }
+    var localColorPrompt by rememberSaveable { mutableStateOf(existing?.localColorPrompt ?: false) }
+    var localCustomPs1 by rememberSaveable { mutableStateOf(existing?.localCustomPs1 ?: "") }
+    var localShellCommand by rememberSaveable { mutableStateOf(existing?.localShellCommand ?: "") }
     // null = follow the active distro (the default). Set to a distro id to
     // pin this LOCAL profile to a specific OS. (#per-distro-local)
     var prootDistroId by rememberSaveable { mutableStateOf(existing?.prootDistroId) }
@@ -441,7 +462,7 @@ fun ConnectionEditDialog(
         mcpReverseTunnel = mcpReverseTunnelEnabled
     }
     var forwardAgent by rememberSaveable { mutableStateOf(existing?.forwardAgent ?: false) }
-    var addressFamily by rememberSaveable { mutableStateOf(existing?.addressFamily ?: "AUTO") }
+    var addressFamily by rememberSaveable { mutableStateOf(existing?.addressFamily ?: defaultAddressFamily) }
     var bindAddress by rememberSaveable { mutableStateOf(existing?.bindAddress ?: "") }
     var selectedSessionManager by rememberSaveable { mutableStateOf(seed?.sessionManager) }
     var etPort by rememberSaveable { mutableStateOf(existing?.etPort?.toString() ?: "2022") }
@@ -857,11 +878,10 @@ fun ConnectionEditDialog(
                                 modifier = Modifier.weight(1f),
                             )
                             if (proxyType != "SOCKS4") {
-                                OutlinedTextField(
+                                sh.haven.core.ui.PasswordField(
                                     value = proxyPassword,
                                     onValueChange = { proxyPassword = it },
-                                    label = { Text(stringResource(R.string.connections_field_proxy_password)) },
-                                    singleLine = true,
+                                    label = stringResource(R.string.connections_field_proxy_password),
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -1014,18 +1034,16 @@ fun ConnectionEditDialog(
             )
             val spaError = parsedSpa.exceptionOrNull()?.message
             val spaConfig = parsedSpa.getOrNull()
-            OutlinedTextField(
+            sh.haven.core.ui.PasswordField(
                 value = spaKey,
                 onValueChange = { spaKey = it },
-                label = { Text(stringResource(R.string.connections_field_spa_key)) },
-                supportingText = {
-                    when {
-                        spaError != null -> Text(spaError, color = MaterialTheme.colorScheme.error)
-                        spaConfig != null -> Text(stringResource(R.string.connections_helper_spa_active))
-                        else -> Text(stringResource(R.string.connections_helper_spa_blank))
-                    }
+                label = stringResource(R.string.connections_field_spa_key),
+                isError = spaError != null,
+                supportingText = when {
+                    spaError != null -> spaError
+                    spaConfig != null -> stringResource(R.string.connections_helper_spa_active)
+                    else -> stringResource(R.string.connections_helper_spa_blank)
                 },
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             if (spaKey.isNotBlank()) {
@@ -1044,11 +1062,10 @@ fun ConnectionEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
+                sh.haven.core.ui.PasswordField(
                     value = spaHmacKey,
                     onValueChange = { spaHmacKey = it },
-                    label = { Text(stringResource(R.string.connections_field_spa_hmac_key)) },
-                    singleLine = true,
+                    label = stringResource(R.string.connections_field_spa_hmac_key),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (spaHmacKey.isNotBlank()) {
@@ -1413,6 +1430,52 @@ fun ConnectionEditDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (useAndroidShell) {
+                        Spacer(Modifier.height(8.dp))
+                        BooleanToggleRow(
+                            label = stringResource(R.string.connections_toggle_local_shell_root),
+                            checked = localShellRoot,
+                            onCheckedChange = { localShellRoot = it },
+                            description = stringResource(R.string.connections_helper_local_shell_root),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = localWorkingDir,
+                            onValueChange = { localWorkingDir = it },
+                            label = { Text(stringResource(R.string.connections_field_local_working_dir)) },
+                            placeholder = { Text(if (localShellRoot) "/" else "~") },
+                            supportingText = { Text(stringResource(R.string.connections_helper_local_working_dir)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        BooleanToggleRow(
+                            label = stringResource(R.string.connections_toggle_local_color_prompt),
+                            checked = localColorPrompt,
+                            onCheckedChange = { localColorPrompt = it },
+                            description = stringResource(R.string.connections_helper_local_color_prompt),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = localCustomPs1,
+                            onValueChange = { localCustomPs1 = it },
+                            label = { Text(stringResource(R.string.connections_field_local_custom_ps1)) },
+                            placeholder = { Text("u0_a123@android:/ $ ") },
+                            supportingText = { Text(stringResource(R.string.connections_helper_local_custom_ps1)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = localShellCommand,
+                            onValueChange = { localShellCommand = it },
+                            label = { Text(stringResource(R.string.connections_field_local_shell_command)) },
+                            placeholder = { Text("/system/bin/sh") },
+                            supportingText = { Text(stringResource(R.string.connections_helper_local_shell_command)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     // Pin this Local profile to a specific OS (proot only).
                     // Default "Active distro" = follow the global active one.
                     if (isProotShell && availableDistros.isNotEmpty()) {
@@ -1602,24 +1665,35 @@ fun ConnectionEditDialog(
                         )
                         Spacer(Modifier.height(8.dp))
                         rcloneOptions.forEach { opt ->
-                            OutlinedTextField(
-                                value = rcloneParams[opt.name] ?: opt.default,
-                                onValueChange = {
-                                    rcloneParams[opt.name] = it
-                                    // Changing a credential invalidates the verified
-                                    // remote — must re-Configure before saving (#295).
-                                    rcloneConfigured = false
-                                    rcloneCfgVm.clearStatus()
-                                },
-                                label = {
-                                    Text(opt.name.replace('_', ' ').replaceFirstChar { c -> c.uppercase() })
-                                },
-                                singleLine = true,
-                                supportingText = opt.help.takeIf { it.isNotBlank() }?.let {
-                                    { Text(it, style = MaterialTheme.typography.labelSmall) }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            val optLabel = opt.name.replace('_', ' ').replaceFirstChar { c -> c.uppercase() }
+                            val optValue = rcloneParams[opt.name] ?: opt.default
+                            val onOptChange: (String) -> Unit = {
+                                rcloneParams[opt.name] = it
+                                // Changing a credential invalidates the verified
+                                // remote — must re-Configure before saving (#295).
+                                rcloneConfigured = false
+                                rcloneCfgVm.clearStatus()
+                            }
+                            if (opt.isPassword) {
+                                sh.haven.core.ui.PasswordField(
+                                    value = optValue,
+                                    onValueChange = onOptChange,
+                                    label = optLabel,
+                                    supportingText = opt.help.takeIf { it.isNotBlank() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                OutlinedTextField(
+                                    value = optValue,
+                                    onValueChange = onOptChange,
+                                    label = { Text(optLabel) },
+                                    singleLine = true,
+                                    supportingText = opt.help.takeIf { it.isNotBlank() }?.let {
+                                        { Text(it, style = MaterialTheme.typography.labelSmall) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                         }
                         val requiredFilled = rcloneOptions.filter { it.required }
@@ -2034,11 +2108,10 @@ fun ConnectionEditDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(4.dp))
-                    OutlinedTextField(
+                    sh.haven.core.ui.PasswordField(
                         value = vncPassword,
                         onValueChange = { vncPassword = it },
-                        label = { Text(stringResource(R.string.connections_field_password_optional)) },
-                        singleLine = true,
+                        label = stringResource(R.string.connections_field_password_optional),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(4.dp))
@@ -2170,6 +2243,40 @@ fun ConnectionEditDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (rdpUseNla) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(
+                                checked = rdpUseKerberos,
+                                onCheckedChange = { rdpUseKerberos = it },
+                            )
+                            Text(
+                                stringResource(R.string.connections_toggle_rdp_kerberos),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.connections_helper_rdp_kerberos),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (rdpUseKerberos) {
+                            Spacer(Modifier.height(4.dp))
+                            OutlinedTextField(
+                                value = rdpKdcUrl,
+                                onValueChange = { rdpKdcUrl = it },
+                                label = { Text(stringResource(R.string.connections_field_rdp_kdc_optional)) },
+                                placeholder = { Text("dc01.corp.local:88") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                stringResource(R.string.connections_helper_rdp_kdc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     // Colour-depth picker. Empirical matrix from #109:
                     //   16-bit: works on everything (slow on Windows)
@@ -2220,6 +2327,225 @@ fun ConnectionEditDialog(
                         selectedLayout = keyboardLayout,
                         helperText = stringResource(R.string.connections_helper_keyboard_layout_rdp),
                         onSelect = { keyboardLayout = it },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val rdpAudioOptions = listOf(
+                        ConnectionProfile.RdpAudioMode.PLAY_ON_DEVICE.name to
+                            stringResource(R.string.connections_rdp_audio_device),
+                        ConnectionProfile.RdpAudioMode.PLAY_ON_SERVER.name to
+                            stringResource(R.string.connections_rdp_audio_remote),
+                        ConnectionProfile.RdpAudioMode.DISABLED.name to
+                            stringResource(R.string.connections_rdp_audio_disabled),
+                    )
+                    var rdpAudioExpanded by remember { mutableStateOf(false) }
+                    val selectedRdpAudio = rdpAudioOptions.firstOrNull { it.first == rdpAudioMode }
+                        ?: rdpAudioOptions.first()
+                    ExposedDropdownMenuBox(
+                        expanded = rdpAudioExpanded,
+                        onExpandedChange = { rdpAudioExpanded = it },
+                    ) {
+                        OutlinedTextField(
+                            value = selectedRdpAudio.second,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(stringResource(R.string.connections_field_rdp_audio)) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(rdpAudioExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = rdpAudioExpanded,
+                            onDismissRequest = { rdpAudioExpanded = false },
+                        ) {
+                            rdpAudioOptions.forEach { (value, optionLabel) ->
+                                DropdownMenuItem(
+                                    text = { Text(optionLabel) },
+                                    onClick = {
+                                        rdpAudioMode = value
+                                        rdpAudioExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(
+                            checked = rdpClipboard,
+                            onCheckedChange = { rdpClipboard = it },
+                        )
+                        Text(
+                            stringResource(R.string.connections_toggle_rdp_clipboard),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.connections_helper_rdp_clipboard),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    val rdpSafContext = LocalContext.current
+                    val rdpFolderLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.OpenDocumentTree(),
+                    ) { pickedUri ->
+                        if (pickedUri != null) {
+                            runCatching {
+                                rdpSafContext.contentResolver.takePersistableUriPermission(
+                                    pickedUri,
+                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                                )
+                            }
+                            rdpSharedFolderUri = pickedUri.toString()
+                        }
+                    }
+                    val selectedRdpFolderLabel = remember(rdpSharedFolderUri) {
+                        rdpSharedFolderUri?.let { raw ->
+                            friendlyRdpSafFolderLabel(rdpSafContext, raw)
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        OutlinedTextField(
+                            value = selectedRdpFolderLabel
+                                ?: stringResource(R.string.connections_rdp_shared_folder_none),
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.connections_field_rdp_shared_folder)) },
+                            trailingIcon = if (rdpSharedFolderUri != null) {
+                                {
+                                    IconButton(onClick = { rdpSharedFolderUri = null }) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.connections_rdp_shared_folder_none),
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val initial = rdpSharedFolderUri?.let {
+                                    runCatching { android.net.Uri.parse(it) }.getOrNull()
+                                }
+                                rdpFolderLauncher.launch(initial)
+                            },
+                        ) {
+                            Text(stringResource(R.string.connections_button_choose_folder))
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.connections_helper_rdp_shared_folder),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val rdpLocPermLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestMultiplePermissions(),
+                    ) { _ -> }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(
+                            checked = rdpLocation,
+                            onCheckedChange = { checked ->
+                                rdpLocation = checked
+                                if (checked) {
+                                    val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        rdpSafContext,
+                                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        rdpSafContext,
+                                        android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (!hasFine && !hasCoarse) {
+                                        rdpLocPermLauncher.launch(
+                                            arrayOf(
+                                                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                        Text(
+                            stringResource(R.string.connections_toggle_rdp_location),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.connections_helper_rdp_location),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val rdpCamPermLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { _ -> }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(
+                            checked = rdpCamera,
+                            onCheckedChange = { checked ->
+                                rdpCamera = checked
+                                if (checked) {
+                                    val hasCam = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        rdpSafContext,
+                                        android.Manifest.permission.CAMERA,
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (!hasCam) {
+                                        rdpCamPermLauncher.launch(android.Manifest.permission.CAMERA)
+                                    }
+                                }
+                            },
+                        )
+                        Text(
+                            stringResource(R.string.connections_toggle_rdp_camera),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.connections_helper_rdp_camera),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val rdpMicPermLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission(),
+                    ) { _ -> }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(
+                            checked = rdpMicrophone,
+                            onCheckedChange = { checked ->
+                                rdpMicrophone = checked
+                                if (checked) {
+                                    val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        rdpSafContext,
+                                        android.Manifest.permission.RECORD_AUDIO,
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (!hasMic) {
+                                        rdpMicPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            },
+                        )
+                        Text(
+                            stringResource(R.string.connections_toggle_rdp_microphone),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.connections_helper_rdp_microphone),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else if (connectionType == "SPICE") {
                     ConnectionSection(stringResource(R.string.connections_section_spice))
@@ -2934,6 +3260,40 @@ fun ConnectionEditDialog(
                         )
                     }
 
+                    // SSH keepalive (#895) — backed by `ServerAliveInterval` in sshOptions
+                    // so existing SSH options overrides and the 15-second default stay in sync.
+                    val parsedKeepaliveSec = sh.haven.core.ssh.sshKeepaliveSecondsFromOptionsText(sshOptions)
+                    val sshKeepaliveEnabled = parsedKeepaliveSec != 0
+                    Spacer(Modifier.height(4.dp))
+                    BooleanToggleRow(
+                        label = stringResource(R.string.connections_toggle_ssh_keepalive),
+                        checked = sshKeepaliveEnabled,
+                        onCheckedChange = { enabled ->
+                            sshOptions = sh.haven.core.ssh.setSshKeepaliveInOptions(
+                                sshOptions,
+                                if (enabled) null else 0,
+                            )
+                        },
+                        description = stringResource(R.string.connections_helper_ssh_keepalive),
+                    )
+                    if (sshKeepaliveEnabled) {
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = parsedKeepaliveSec?.takeIf { it > 0 }?.toString() ?: "",
+                            onValueChange = { raw ->
+                                val clean = raw.filter { c -> c.isDigit() }.take(5)
+                                val sec = clean.toIntOrNull()?.takeIf { it > 0 }
+                                sshOptions = sh.haven.core.ssh.setSshKeepaliveInOptions(sshOptions, sec)
+                            },
+                            label = { Text(stringResource(R.string.connections_field_ssh_keepalive_interval)) },
+                            placeholder = { Text(sh.haven.core.ssh.SSH_DEFAULT_KEEPALIVE_SECONDS.toString()) },
+                            supportingText = { Text(stringResource(R.string.connections_helper_ssh_keepalive_interval)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
                     // SSH options
                     Spacer(Modifier.height(4.dp))
                     OutlinedTextField(
@@ -3219,6 +3579,58 @@ fun ConnectionEditDialog(
                         description = stringResource(R.string.connections_helper_persist_rediscovered_host),
                     )
 
+                    // Legacy ssh-rsa host key retry. On by default: an old server
+                    // that offers only the SHA-1 algorithm would otherwise fail
+                    // host key negotiation before authentication, while newer
+                    // clients (ConnectBot/Trilead) connect fine. Stored as a
+                    // `HavenLegacyHostKeyFallback no` directive in sshOptions, so
+                    // no DB schema change is needed.
+                    Spacer(Modifier.height(4.dp))
+                    BooleanToggleRow(
+                        label = stringResource(R.string.connections_toggle_legacy_host_key_fallback),
+                        checked = LegacyHostKeyFallback.isEnabledFromOptionsText(sshOptions),
+                        onCheckedChange = { enabled ->
+                            sshOptions = LegacyHostKeyFallback.setEnabledInOptions(sshOptions, enabled)
+                        },
+                        description = stringResource(R.string.connections_helper_legacy_host_key_fallback),
+                    )
+
+                    // Opt-in strict crypto policies (stored in sshOptions, no DB schema bump).
+                    Spacer(Modifier.height(4.dp))
+                    BooleanToggleRow(
+                        label = stringResource(R.string.connections_toggle_refuse_rsa),
+                        checked = sh.haven.core.ssh.SshCryptoPolicy.isRefuseRsaFromText(sshOptions),
+                        onCheckedChange = { enabled ->
+                            sshOptions = sh.haven.core.ssh.SshCryptoPolicy.setRefuseRsaInOptions(sshOptions, enabled)
+                        },
+                        description = stringResource(R.string.connections_helper_refuse_rsa),
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+                    BooleanToggleRow(
+                        label = stringResource(R.string.connections_toggle_require_pq_kex),
+                        checked = sh.haven.core.ssh.SshCryptoPolicy.isRequirePqKexFromText(sshOptions),
+                        onCheckedChange = { enabled ->
+                            sshOptions = sh.haven.core.ssh.SshCryptoPolicy.setRequirePqKexInOptions(sshOptions, enabled)
+                        },
+                        description = stringResource(R.string.connections_helper_require_pq_kex),
+                    )
+
+                    // NetBird SSH JWT auth (#875). Off by default: a NetBird SSH
+                    // server (disable-ssh-auth off) authenticates a JWT obtained
+                    // via OIDC sign-in as the SSH password. Stored as a
+                    // `HavenNetbirdSshJwt yes` directive in sshOptions — no schema
+                    // change. Only applies when the connection rides a NetBird tunnel.
+                    Spacer(Modifier.height(4.dp))
+                    BooleanToggleRow(
+                        label = stringResource(R.string.connections_toggle_netbird_ssh_jwt),
+                        checked = sh.haven.core.tunnel.NetbirdSshJwt.isEnabledFromOptionsText(sshOptions),
+                        onCheckedChange = { enabled ->
+                            sshOptions = sh.haven.core.tunnel.NetbirdSshJwt.setEnabledInOptions(sshOptions, enabled)
+                        },
+                        description = stringResource(R.string.connections_helper_netbird_ssh_jwt),
+                    )
+
                     // Per-profile terminal colour scheme (#144). Null on the
                     // profile means "inherit the global setting"; setting a
                     // scheme here overrides only this profile so users can
@@ -3384,8 +3796,15 @@ fun ConnectionEditDialog(
                         "AUTO" to stringResource(R.string.connection_address_family_auto),
                         "IPV4_ONLY" to stringResource(R.string.connection_address_family_ipv4_only),
                         "IPV6_ONLY" to stringResource(R.string.connection_address_family_ipv6_only),
+                        "IPV6_PREFERRED" to stringResource(R.string.connection_address_family_ipv6_preferred),
+                        "IPV4_PREFERRED" to stringResource(R.string.connection_address_family_ipv4_preferred),
                     )
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    // Five options can exceed a portrait width; scroll rather than clip.
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                    ) {
                         addressFamilyOptions.forEachIndexed { index, (key, label) ->
                             SegmentedButton(
                                 selected = addressFamily == key,
@@ -3572,11 +3991,10 @@ fun ConnectionEditDialog(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(4.dp))
-                        OutlinedTextField(
+                        sh.haven.core.ui.PasswordField(
                             value = vncPassword,
                             onValueChange = { vncPassword = it },
-                            label = { Text(stringResource(R.string.connections_field_vnc_password)) },
-                            singleLine = true,
+                            label = stringResource(R.string.connections_field_vnc_password),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(4.dp))
@@ -3901,6 +4319,11 @@ fun ConnectionEditDialog(
                                 connectionType = "LOCAL",
                                 useAndroidShell = useAndroidShell,
                                 localShellMode = localShellMode,
+                                localShellRoot = useAndroidShell && localShellRoot,
+                                localWorkingDir = if (useAndroidShell) localWorkingDir.trim().ifBlank { null } else null,
+                                localColorPrompt = useAndroidShell && localColorPrompt,
+                                localCustomPs1 = if (useAndroidShell) localCustomPs1.ifBlank { null } else null,
+                                localShellCommand = if (useAndroidShell) localShellCommand.trim().ifBlank { null } else null,
                                 prootDistroId = if (isProotShell) prootDistroId else null,
                                 colorTag = colorTag,
                                 groupId = groupId,
@@ -4034,7 +4457,15 @@ fun ConnectionEditDialog(
                                 rdpSshForward = rdpSshForward,
                                 rdpSshProfileId = tunnelCarrierForSave(rdpSshForward, rdpSshProfileId),
                                 rdpUseNla = rdpUseNla,
+                                rdpUseKerberos = rdpUseNla && rdpUseKerberos,
+                                rdpKdcUrl = rdpKdcUrl.trim().ifBlank { null },
                                 rdpColorDepth = rdpColorDepth,
+                                rdpClipboard = rdpClipboard,
+                                rdpAudioMode = rdpAudioMode,
+                                rdpSharedFolderUri = rdpSharedFolderUri?.ifBlank { null },
+                                rdpLocation = rdpLocation,
+                                rdpCamera = rdpCamera,
+                                rdpMicrophone = rdpMicrophone,
                                 keyboardLayout = keyboardLayout.ifBlank { null },
                                 colorTag = colorTag,
                                 groupId = groupId,
@@ -4335,6 +4766,11 @@ fun ConnectionEditDialog(
                                 terminalBackgroundOpacity = terminalBackgroundOpacity,
                                 useAndroidShell = useAndroidShell,
                                 localShellMode = localShellMode,
+                                localShellRoot = useAndroidShell && localShellRoot,
+                                localWorkingDir = if (useAndroidShell) localWorkingDir.trim().ifBlank { null } else null,
+                                localColorPrompt = useAndroidShell && localColorPrompt,
+                                localCustomPs1 = if (useAndroidShell) localCustomPs1.ifBlank { null } else null,
+                                localShellCommand = if (useAndroidShell) localShellCommand.trim().ifBlank { null } else null,
                                 prootDistroId = if (isProotShell) prootDistroId else null,
                                 forwardAgent = forwardAgent,
                                 addressFamily = addressFamily,
@@ -4633,6 +5069,7 @@ private fun friendlyTunnelTypeLabel(t: sh.haven.core.data.db.entities.TunnelConf
         sh.haven.core.data.db.entities.TunnelConfigType.TAILSCALE -> "Tailscale"
         sh.haven.core.data.db.entities.TunnelConfigType.CLOUDFLARE_ACCESS -> "Cloudflare Tunnel"
         sh.haven.core.data.db.entities.TunnelConfigType.NETBIRD -> "NetBird"
+        sh.haven.core.data.db.entities.TunnelConfigType.YGGDRASIL -> "Yggdrasil"
         sh.haven.core.data.db.entities.TunnelConfigType.OPENVPN -> "OpenVPN"
         sh.haven.core.data.db.entities.TunnelConfigType.ANYCONNECT -> "AnyConnect"
     }
@@ -5589,4 +6026,29 @@ private fun DesktopKeyboardLayoutPicker(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+internal fun friendlyRdpSafFolderLabel(context: android.content.Context, rawUri: String): String {
+    val parsed = runCatching { android.net.Uri.parse(rawUri) }.getOrNull() ?: return rawUri
+    val treeDocId = runCatching { android.provider.DocumentsContract.getTreeDocumentId(parsed) }.getOrNull()
+    if (treeDocId != null) {
+        val docUri = runCatching {
+            android.provider.DocumentsContract.buildDocumentUriUsingTree(parsed, treeDocId)
+        }.getOrNull()
+        if (docUri != null) {
+            val queried = runCatching {
+                context.contentResolver.query(
+                    docUri,
+                    arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()
+            if (!queried.isNullOrBlank()) return queried
+        }
+        val fromDocId = treeDocId.substringAfterLast(':').substringAfterLast('/')
+        if (fromDocId.isNotBlank()) return fromDocId
+    }
+    return parsed.lastPathSegment?.substringAfterLast('/')?.ifBlank { rawUri } ?: rawUri
 }

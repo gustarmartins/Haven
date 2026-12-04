@@ -56,6 +56,10 @@ class UserPreferencesRepository @Inject constructor(
     private val terminalLocaleKey = stringPreferencesKey("terminal_locale")
     private val themeKey = stringPreferencesKey("theme")
     private val sessionManagerKey = stringPreferencesKey("session_manager")
+    // Global default address family for NEW SSH connections (#855): one of the
+    // ConnectionProfile.AddressFamily names (AUTO/IPV4_ONLY/IPV6_ONLY/
+    // IPV6_PREFERRED/IPV4_PREFERRED). Existing profiles keep their own value.
+    private val defaultAddressFamilyKey = stringPreferencesKey("default_address_family")
     private val reticulumRpcKeyKey = stringPreferencesKey("reticulum_rpc_key")
     private val reticulumHostKey = stringPreferencesKey("reticulum_host")
     private val reticulumPortKey = intPreferencesKey("reticulum_port")
@@ -78,6 +82,7 @@ class UserPreferencesRepository @Inject constructor(
     private val appWindowDefaultScaleKey = floatPreferencesKey("app_window_default_scale")
     private val navBlockModeKey = stringPreferencesKey("nav_block_mode")
     private val toolbarUniformGridKey = booleanPreferencesKey("toolbar_uniform_grid")
+    private val toolbarHapticFeedbackKey = booleanPreferencesKey("toolbar_haptic_feedback")
     private val editModeControlsPlacementKey = stringPreferencesKey("edit_mode_controls_placement")
     private val desktopKeyPlacementKey = stringPreferencesKey("desktop_key_placement")
     private val fullscreenButtonCornerKey = stringPreferencesKey("fullscreen_button_corner")
@@ -90,10 +95,12 @@ class UserPreferencesRepository @Inject constructor(
     private val showCopyOutputButtonKey = booleanPreferencesKey("show_copy_output_button")
     private val keepScreenOnInTerminalKey = booleanPreferencesKey("keep_screen_on_in_terminal")
     private val autoShowKeyboardInTerminalKey = booleanPreferencesKey("auto_show_keyboard_in_terminal")
+    private val defaultComposeModeKey = booleanPreferencesKey("default_compose_mode")
     private val hideNavBarInTerminalKey = booleanPreferencesKey("hide_nav_bar_in_terminal")
     private val connectionLoggingEnabledKey = booleanPreferencesKey("connection_logging_enabled")
     private val excludeFromRecentsKey = booleanPreferencesKey("exclude_from_recents")
     private val rootFilesEnabledKey = booleanPreferencesKey("root_files_enabled")
+    private val rootShellInitMountNamespaceKey = booleanPreferencesKey("root_shell_init_mount_namespace")
     private val backupSyncProfileIdKey = stringPreferencesKey("backup_sync_profile_id")
     private val backupSyncPathKey = stringPreferencesKey("backup_sync_path")
     private val backupAutoSyncEnabledKey = booleanPreferencesKey("backup_auto_sync_enabled")
@@ -148,6 +155,7 @@ class UserPreferencesRepository @Inject constructor(
     private val reflowTerminalOnKeyboardKey = booleanPreferencesKey("reflow_terminal_on_keyboard")
     private val terminalTabTitlesFollowSessionKey = booleanPreferencesKey("terminal_tab_titles_follow_session")
     private val showTerminalTabBarKey = booleanPreferencesKey("show_terminal_tab_bar")
+    private val terminalShortcutToolbarKey = stringPreferencesKey("terminal_shortcut_toolbar")
     private val reorderHintShownKey = booleanPreferencesKey("reorder_hint_shown")
     private val screenOrderKey = stringPreferencesKey("screen_order")
     private val sshKeyOrderKey = stringPreferencesKey("ssh_key_order")
@@ -167,6 +175,10 @@ class UserPreferencesRepository @Inject constructor(
     private val desktopLongPressActionKey = stringPreferencesKey("desktop_long_press_action")
     private val desktopTwoFingerTapActionKey = stringPreferencesKey("desktop_two_finger_tap_action")
     private val desktopThreeFingerTapActionKey = stringPreferencesKey("desktop_three_finger_tap_action")
+    // Two-finger remote scrolling: speed, momentum, and the drag-mode toggle's last choice.
+    private val desktopScrollSpeedKey = floatPreferencesKey("desktop_scroll_speed")
+    private val desktopScrollInertiaKey = booleanPreferencesKey("desktop_scroll_inertia")
+    private val desktopTwoFingerScrollKey = booleanPreferencesKey("desktop_two_finger_scroll")
     // Experimental GPU stack for accelerated Wayland/cage desktops. Off (default)
     // = virgl/virpipe (GL 2.1, present works on every path). On = venus
     // (Vulkan→Mali) + zink (modern GL, ~3.2 core) with the wl_shm CPU-copy WSI
@@ -260,6 +272,9 @@ class UserPreferencesRepository @Inject constructor(
     // survives app restart / re-foreground. Empty/unset preserves the old
     // attach-to-first-live behaviour.
     private val mcpWireguardTunnelConfigIdKey = stringPreferencesKey("mcp_wireguard_tunnel_config_id")
+    private val mcpAllowNewPairingsKey = booleanPreferencesKey("mcp_allow_new_pairings")
+    private val mcpTunnelAllowedPeersKey = stringPreferencesKey("mcp_tunnel_allowed_peers")
+    private val mcpTunnelTlsModeKey = stringPreferencesKey("mcp_tunnel_tls_mode")
 
     val biometricEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[biometricEnabledKey] ?: false
@@ -361,6 +376,24 @@ class UserPreferencesRepository @Inject constructor(
     }
 
     /**
+     * Start new terminal sessions in compose (中) mode by default (#872).
+     * Compose mode hands the IME a composition-friendly InputConnection so
+     * CJK (Chinese/Japanese/Korean) input works; it is sticky within a
+     * session, so this only removes the need to toggle 中 on each new
+     * session. Off by default — Secure mode's privacy flags are unchanged
+     * for everyone else. The toolbar 中 toggle still overrides per session.
+     */
+    val defaultComposeMode: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[defaultComposeModeKey] ?: false
+    }
+
+    suspend fun setDefaultComposeMode(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[defaultComposeModeKey] = enabled
+        }
+    }
+
+    /**
      * Hide the app's own bottom tab bar while the Terminal screen is selected
      * (#521). Only Haven's chrome: the system status and navigation bars stay
      * exactly as they are, unlike the fullscreen toggle which hides both.
@@ -416,6 +449,24 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setRootFilesEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[rootFilesEnabledKey] = enabled
+        }
+    }
+
+    /**
+     * Opt-in setting (#909) for rooted `Android Shell` profiles (`Start as root (su)`):
+     * enter Android `init` (PID 1)'s mount namespace via `nsenter -t 1 -m --` inside
+     * the root shell process only, so app-private mounts visible to PID 1 are reachable
+     * under KernelSU/Magisk. Off by default; falls back gracefully to the current mount
+     * namespace if `nsenter` is missing or denied by SELinux. Deliberately omitted from
+     * MCP `get_preference` / `set_preference`.
+     */
+    val rootShellInitMountNamespace: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[rootShellInitMountNamespaceKey] ?: false
+    }
+
+    suspend fun setRootShellInitMountNamespace(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[rootShellInitMountNamespaceKey] = enabled
         }
     }
 
@@ -838,6 +889,42 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setDesktopTouchpadSensitivity(value: Float) {
         dataStore.edit { prefs ->
             prefs[desktopTouchpadSensitivityKey] = value
+        }
+    }
+
+    /** Two-finger remote scroll speed multiplier (0.5–3, default 1). */
+    val desktopScrollSpeed: Flow<Float> = dataStore.data.map { prefs ->
+        prefs.floatSafe(desktopScrollSpeedKey) ?: 1f
+    }
+
+    suspend fun setDesktopScrollSpeed(value: Float) {
+        dataStore.edit { prefs ->
+            prefs[desktopScrollSpeedKey] = value
+        }
+    }
+
+    /** Whether a two-finger flick keeps the remote scrolling, trackpad-style (default on). */
+    val desktopScrollInertia: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[desktopScrollInertiaKey] ?: true
+    }
+
+    suspend fun setDesktopScrollInertia(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[desktopScrollInertiaKey] = enabled
+        }
+    }
+
+    /**
+     * The desktop toolbar's two-finger drag mode, remembered across sessions:
+     * true = scroll the remote, false = pan the zoomed view (default).
+     */
+    val desktopTwoFingerScroll: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[desktopTwoFingerScrollKey] ?: false
+    }
+
+    suspend fun setDesktopTwoFingerScroll(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[desktopTwoFingerScrollKey] = enabled
         }
     }
 
@@ -1373,16 +1460,14 @@ class UserPreferencesRepository @Inject constructor(
     }
 
     /**
-     * Whether the MCP server also exposes itself on the active WireGuard
-     * tunnel's interface address. Default **true** — when a WireGuard tunnel
-     * is up it is the preferred MCP transport (stable across roams, no SSH
-     * `-R` re-bind collisions), so the SSH reverse tunnel stands down to a
-     * fallback. Harmless with no WG tunnel up (the binder idles). Reach stays
-     * gated by client pairing; widening to every WG peer is the trade for the
-     * roaming-proof path.
+     * Whether the MCP server also exposes itself on an active Haven tunnel's
+     * interface address (`WIREGUARD`, `TAILSCALE`, `NETBIRD`, `YGGDRASIL`,
+     * `OPENVPN`, or `ANYCONNECT`). Default **false** on fresh installs so
+     * network tunnel exposure requires deliberate opt-in; existing installs
+     * that stored an explicit value keep their saved preference.
      */
     val mcpWireguardEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[mcpWireguardEnabledKey] ?: true
+        prefs[mcpWireguardEnabledKey] ?: false
     }
 
     suspend fun setMcpWireguardEnabled(enabled: Boolean) {
@@ -1465,6 +1550,61 @@ class UserPreferencesRepository @Inject constructor(
             val v = configId?.ifBlank { null }
             if (v == null) prefs.remove(mcpWireguardTunnelConfigIdKey)
             else prefs[mcpWireguardTunnelConfigIdKey] = v
+        }
+    }
+
+    /**
+     * When true (default), unauthenticated `initialize` requests can raise a
+     * single-slot on-device pairing prompt. Turning this off ("Lock new
+     * pairings") rejects all unauthenticated `initialize` handshakes with HTTP
+     * 401 while keeping already-paired Bearer tokens working.
+     */
+    val mcpAllowNewPairings: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[mcpAllowNewPairingsKey] ?: true
+    }
+
+    suspend fun setMcpAllowNewPairings(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[mcpAllowNewPairingsKey] = enabled
+        }
+    }
+
+    /**
+     * Optional comma- or newline-separated source IP / CIDR allowlist enforced
+     * on the tunnel MCP listener before reading HTTP bytes. Blank = allow any
+     * peer on the bound tunnel.
+     */
+    val mcpTunnelAllowedPeers: Flow<String> = dataStore.data.map { prefs ->
+        prefs[mcpTunnelAllowedPeersKey] ?: ""
+    }
+
+    suspend fun setMcpTunnelAllowedPeers(peers: String) {
+        dataStore.edit { prefs ->
+            val trimmed = peers.trim()
+            if (trimmed.isEmpty()) prefs.remove(mcpTunnelAllowedPeersKey)
+            else prefs[mcpTunnelAllowedPeersKey] = trimmed
+        }
+    }
+
+    enum class McpTunnelTlsMode {
+        /** `http://` on E2E encrypted overlays (WG/TS/NetBird/Yggdrasil), mandatory `https://` on OpenVPN/AnyConnect. */
+        AUTO,
+        /** Require `https://` TLS on all tunnel types. */
+        ALWAYS_TLS;
+
+        companion object {
+            fun fromString(value: String?): McpTunnelTlsMode =
+                entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: AUTO
+        }
+    }
+
+    val mcpTunnelTlsMode: Flow<McpTunnelTlsMode> = dataStore.data.map { prefs ->
+        McpTunnelTlsMode.fromString(prefs[mcpTunnelTlsModeKey])
+    }
+
+    suspend fun setMcpTunnelTlsMode(mode: McpTunnelTlsMode) {
+        dataStore.edit { prefs ->
+            prefs[mcpTunnelTlsModeKey] = mode.name
         }
     }
 
@@ -1855,6 +1995,17 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    /** Global default address family for new SSH connections (#855); "AUTO" when unset. */
+    val defaultAddressFamily: Flow<String> = dataStore.data.map { prefs ->
+        prefs[defaultAddressFamilyKey] ?: "AUTO"
+    }
+
+    suspend fun setDefaultAddressFamily(family: String) {
+        dataStore.edit { prefs ->
+            prefs[defaultAddressFamilyKey] = family
+        }
+    }
+
     suspend fun setBiometricEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[biometricEnabledKey] = enabled
@@ -2168,6 +2319,19 @@ class UserPreferencesRepository @Inject constructor(
         dataStore.edit { it[toolbarUniformGridKey] = enabled }
     }
 
+    /**
+     * Subtle tactile feedback (`HapticFeedbackConstants.KEYBOARD_TAP`) when
+     * tapping keyboard toolbar keys (#900). Enabled by default and always
+     * respects Android's system haptic feedback setting.
+     */
+    val toolbarHapticFeedback: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[toolbarHapticFeedbackKey] ?: true
+    }
+
+    suspend fun setToolbarHapticFeedback(enabled: Boolean) {
+        dataStore.edit { it[toolbarHapticFeedbackKey] = enabled }
+    }
+
     /** Where the fixed (non-draggable) controls sit in toolbar edit mode. (#224) */
     val editModeControlsPlacement: Flow<EditModeControlsPlacement> = dataStore.data.map { prefs ->
         prefs[editModeControlsPlacementKey]?.let { EditModeControlsPlacement.fromId(it) }
@@ -2265,6 +2429,17 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setTerminalInlineImages(mode: TerminalInlineImages) {
         dataStore.edit { prefs ->
             prefs[terminalInlineImagesKey] = mode.name
+        }
+    }
+
+    /** Shortcut-toolbar visibility policy (#870): SHOW (default) / AUTO / HIDE. */
+    val terminalShortcutToolbar: Flow<TerminalShortcutToolbar> = dataStore.data.map { prefs ->
+        TerminalShortcutToolbar.fromString(prefs[terminalShortcutToolbarKey])
+    }
+
+    suspend fun setTerminalShortcutToolbar(mode: TerminalShortcutToolbar) {
+        dataStore.edit { prefs ->
+            prefs[terminalShortcutToolbarKey] = mode.name
         }
     }
 
@@ -2625,6 +2800,32 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    private val sshRefuseRsaKey = booleanPreferencesKey("ssh_refuse_rsa")
+
+    /** Global default: refuse RSA host keys and RSA user auth algorithms on SSH connections (off by default). */
+    val sshRefuseRsa: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[sshRefuseRsaKey] ?: false
+    }
+
+    suspend fun setSshRefuseRsa(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[sshRefuseRsaKey] = enabled
+        }
+    }
+
+    private val sshRequirePqKexKey = booleanPreferencesKey("ssh_require_pq_kex")
+
+    /** Global default: require post-quantum hybrid KEX (mlkem768x25519 / sntrup761x25519) on SSH connections (off by default). */
+    val sshRequirePqKex: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[sshRequirePqKexKey] ?: false
+    }
+
+    suspend fun setSshRequirePqKex(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[sshRequirePqKexKey] = enabled
+        }
+    }
+
     enum class LockTimeout(val label: String, val seconds: Long) {
         IMMEDIATE("Immediately", 0),
         THIRTY_SECONDS("30 seconds", 30),
@@ -2679,6 +2880,23 @@ class UserPreferencesRepository @Inject constructor(
         companion object {
             fun fromString(value: String?): TerminalInlineImages =
                 entries.find { it.name == value } ?: ASK
+        }
+    }
+
+    /**
+     * Shortcut-toolbar (extra key rows) visibility policy for the terminal
+     * (#870). SHOW keeps the pre-#870 behaviour; AUTO hides the rows while a
+     * physical keyboard is attached and usable; HIDE always hides them. A
+     * slim reveal handle brings the rows back per session when hidden.
+     */
+    enum class TerminalShortcutToolbar {
+        SHOW,
+        AUTO,
+        HIDE;
+
+        companion object {
+            fun fromString(value: String?): TerminalShortcutToolbar =
+                entries.find { it.name == value } ?: SHOW
         }
     }
 

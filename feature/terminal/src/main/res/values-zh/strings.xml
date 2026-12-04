@@ -159,6 +159,8 @@
     <string name="terminal_details_unavailable">无法读取此标签页的连接详情。</string>
     <string name="terminal_mouse_requested_but_disabled">此应用正在请求鼠标。请在设置 → 终端中开启“TUI 应用中的鼠标输入”。</string>
     <string name="terminal_dictate_unavailable">此设备上没有可用的语音输入应用</string>
+    <string name="terminal_shortcut_toolbar_show">显示快捷工具栏</string>
+    <string name="terminal_shortcut_toolbar_hide">隐藏快捷工具栏</string>
 
     <!-- Inline-image consent (#583) -->
     <string name="terminal_inline_image_title">内嵌图像</string>
@@ -184,4 +186,46 @@
     <string name="terminal_split_with_named">与 %1$s 分屏</string>
     <string name="terminal_unsplit">取消分屏</string>
     <string name="terminal_resize_split_panes">调整分屏大小</string>
+    <string name="terminal_mutiny_open_in">在 Mutiny 中打开</string>
+    <string name="terminal_mutiny_present_menu">投送到 Mutiny…</string>
+    <string name="terminal_mutiny_sessions_menu">Mutiny 会话…</string>
+    <string name="terminal_mutiny_sessions_title">Mutiny 桌面会话</string>
+    <string name="terminal_mutiny_loading">正在查询 Mutiny…</string>
+    <string name="terminal_mutiny_mux_heading">复用器会话（点击以打开 SSH 标签页连接）</string>
+    <string name="terminal_mutiny_panes_heading">活动 Mutiny 窗格（点击查看并操控）</string>
+    <string name="terminal_mutiny_input_hint">输入要发送到远程窗格的命令或文本…</string>
+    <string name="terminal_mutiny_present_title">投送到 Mutiny</string>
+    <string name="terminal_mutiny_present_notice_label">通知消息或 URL</string>
+    <string name="terminal_mutiny_present_media_label">或工作站上的图像路径（Kitty 图形协议）</string>
+    <string name="terminal_mutiny_present_send">发送</string>
+    <string name="terminal_mutiny_shared_offer">Mutiny (%1$s) 正在共享 tmux 会话“%2$s”</string>
+    <string name="terminal_mutiny_shared_pair">配对</string>
+    <string name="terminal_mutiny_shared_dismiss">忽略</string>
+    <string name="terminal_mutiny_shared_pairing">正在与 Mutiny (%1$s) 配对…</string>
+    <string name="terminal_mutiny_shared_paired">已与 Mutiny (%1$s) 配对</string>
+    <string name="terminal_session_security">会话安全…</string>
+    <string name="terminal_security_title">会话安全 — %1$s</string>
+    <string name="terminal_security_unavailable">此会话无法获取协商的 SSH 算法信息。</string>
+    <string name="terminal_security_pq_badge">已启用后量子混合密钥交换</string>
+    <string name="terminal_security_classical_badge">经典密钥交换（非后量子）</string>
+    <string name="terminal_security_kex">密钥交换：%1$s</string>
+    <string name="terminal_security_host_key">主机密钥：%1$s</string>
+    <string name="terminal_security_legacy_rsa_warning">警告：使用了旧版 SHA-1 RSA 主机密钥 (ssh-rsa)。</string>
+    <string name="terminal_security_rsa_host_note">服务器协商了 RSA 主机密钥；建议改用 Ed25519。</string>
+    <string name="terminal_security_cipher">加密算法：%1$s</string>
+    <string name="terminal_security_mac">消息认证码：%1$s</string>
+    <string name="terminal_security_strict_kex_on">Strict KEX（Terrapin 防护）：已启用</string>
+    <string name="terminal_security_strict_kex_off">Strict KEX（Terrapin 防护）：未协商</string>
+    <string name="terminal_security_server_banner">服务器：%1$s</string>
+    <string name="terminal_security_auditing">正在检查服务器 SSH 配置…</string>
+    <string name="terminal_security_audit_failed">无法查询服务器 SSH 配置（exec 通道不可用或超时）。</string>
+    <string name="terminal_security_server_check_header">服务器检查</string>
+    <string name="terminal_security_server_ed25519_yes">Ed25519 主机密钥：已配置</string>
+    <string name="terminal_security_server_ed25519_no">Ed25519 主机密钥：缺失</string>
+    <string name="terminal_security_server_pq_yes">后量子混合 KEX：支持</string>
+    <string name="terminal_security_server_pq_no">后量子混合 KEX：未公布</string>
+    <string name="terminal_security_server_rsa_bits">服务器仍暴露了 RSA-%1$d 主机密钥。</string>
+    <string name="terminal_security_copy_command">复制命令</string>
+    <string name="terminal_security_command_copied">已复制命令</string>
+    <string name="terminal_security_check_server">检查服务器加密</string>
 </resources>

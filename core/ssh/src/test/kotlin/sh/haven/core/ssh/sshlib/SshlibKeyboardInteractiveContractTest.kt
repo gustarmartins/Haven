@@ -46,6 +46,12 @@ class SshlibKeyboardInteractiveContractTest {
     private var serverPort: Int = 0
     private val totpCode = "424242"
 
+    // A loaded CI runner can spend seconds just scheduling the embedded-server
+    // auth round-trips; 5s timed out prompterAnswersNonSecretChallenge in CI
+    // (run 44260256682) while passing idle locally. 20s tolerates scheduler
+    // latency without masking a real hang — a stuck auth still fails, just later.
+    private val connectTimeoutMs = 20_000
+
     /** What the current server instance will accept as the KI answer. */
     private lateinit var expectedAnswer: String
 
@@ -72,7 +78,7 @@ class SshlibKeyboardInteractiveContractTest {
             val hostKey = runBlocking {
                 connection.connect(
                     config = passwordConfig(""),
-                    connectTimeoutMs = 5_000,
+                    connectTimeoutMs = connectTimeoutMs,
                     proxy = null,
                     keyboardInteractivePrompter = { prompterCalled = true; null },
                     totpCodeProvider = { totpCode },
@@ -100,7 +106,7 @@ class SshlibKeyboardInteractiveContractTest {
             runBlocking {
                 connection.connect(
                     config = passwordConfig("hunter2"),
-                    connectTimeoutMs = 5_000,
+                    connectTimeoutMs = connectTimeoutMs,
                     proxy = null,
                     keyboardInteractivePrompter = { challenge ->
                         seenPrompt = challenge.prompts.singleOrNull()?.text
@@ -128,7 +134,7 @@ class SshlibKeyboardInteractiveContractTest {
             runBlocking {
                 connection.connect(
                     config = passwordConfig(""),
-                    connectTimeoutMs = 5_000,
+                    connectTimeoutMs = connectTimeoutMs,
                     proxy = null,
                     keyboardInteractivePrompter = { challenge ->
                         seenPrefill = challenge.prefilled
@@ -173,7 +179,7 @@ class SshlibKeyboardInteractiveContractTest {
             runBlocking {
                 connection.connect(
                     config = passwordConfig("wrong-password"),
-                    connectTimeoutMs = 5_000,
+                    connectTimeoutMs = connectTimeoutMs,
                     proxy = null,
                     keyboardInteractivePrompter = { listOf(expectedAnswer) },
                     totpCodeProvider = null,
@@ -186,6 +192,81 @@ class SshlibKeyboardInteractiveContractTest {
                 "a rejected first factor must not end auth while the server still offers KI",
                 connection.isConnected,
             )
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test
+    fun hostKeyGateRejects_abortsBeforePasswordOrKeyboardInteractiveAuth() {
+        val passwordsReceived = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val kiChallenges = java.util.concurrent.atomic.AtomicInteger(0)
+        val keyFile = Files.createTempFile("haven-sshlib-mitm-hostkey-", ".ser").also {
+            Files.deleteIfExists(it)
+            it.toFile().deleteOnExit()
+        }
+        server = SshServer.setUpDefaultServer().apply {
+            host = "127.0.0.1"
+            port = 0
+            keyPairProvider = SimpleGeneratorHostKeyProvider(keyFile).apply {
+                algorithm = "RSA"
+                keySize = 2048
+                loadKeys(null)
+            }
+            userAuthFactories = listOf(UserAuthPasswordFactory.INSTANCE, UserAuthKeyboardInteractiveFactory.INSTANCE)
+            passwordAuthenticator = org.apache.sshd.server.auth.password.PasswordAuthenticator { _, password, _ ->
+                passwordsReceived.add(password)
+                true
+            }
+            keyboardInteractiveAuthenticator = object : KeyboardInteractiveAuthenticator {
+                override fun generateChallenge(
+                    session: ServerSession,
+                    username: String,
+                    lang: String,
+                    subMethods: String,
+                ): InteractiveChallenge {
+                    kiChallenges.incrementAndGet()
+                    return InteractiveChallenge().apply {
+                        interactionName = "OTP"
+                        interactionInstruction = ""
+                        languageTag = ""
+                        addPrompt("Verification code: ", false)
+                    }
+                }
+                override fun authenticate(session: ServerSession, username: String, responses: List<String>) = true
+            }
+        }
+        server.start()
+        serverPort = server.port
+
+        val connection: SshConnection = SshlibConnection()
+        var prompterCalled = false
+        try {
+            val thrown = org.junit.Assert.assertThrows(sh.haven.core.ssh.SshHostKeyRejectedException::class.java) {
+                runBlocking {
+                    connection.connect(
+                        config = passwordConfig("sshlib-secret-password"),
+                        connectTimeoutMs = connectTimeoutMs,
+                        proxy = null,
+                        keyboardInteractivePrompter = { prompterCalled = true; listOf(totpCode) },
+                        totpCodeProvider = { totpCode },
+                        confirmOtp = false,
+                        preConnect = null,
+                        trustedHostCaKeys = emptyList(),
+                        hostKeyGate = { entry ->
+                            throw sh.haven.core.ssh.SshHostKeyRejectedException(entry, "sshlib MITM host key rejected")
+                        },
+                    )
+                }
+            }
+            assertEquals("sshlib MITM host key rejected", thrown.message)
+            assertTrue(
+                "sshlib MUST NOT send password when hostKeyGate rejects during KEX, got: $passwordsReceived",
+                passwordsReceived.isEmpty(),
+            )
+            assertEquals("sshlib MUST NOT start KI when hostKeyGate rejects during KEX", 0, kiChallenges.get())
+            assertFalse(prompterCalled)
+            assertFalse(connection.isConnected)
         } finally {
             connection.disconnect()
         }

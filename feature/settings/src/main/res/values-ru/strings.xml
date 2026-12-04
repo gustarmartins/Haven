@@ -50,6 +50,13 @@
 
     <!-- Terminal section -->
     <string name="settings_session_persistence_title">Сохранение сессий</string>
+    <string name="settings_default_address_family_title">Семейство адресов по умолчанию</string>
+    <string name="settings_default_address_family_subtitle">Для новых SSH-подключений</string>
+    <string name="settings_address_family_auto">Авто</string>
+    <string name="settings_address_family_ipv4_only">Только IPv4</string>
+    <string name="settings_address_family_ipv6_only">Только IPv6</string>
+    <string name="settings_address_family_ipv6_preferred">IPv6 приоритет</string>
+    <string name="settings_address_family_ipv4_preferred">IPv4 приоритет</string>
     <string name="settings_session_persistence_none">Нет</string>
     <string name="settings_font_size_title">Размер шрифта терминала</string>
     <string name="settings_font_size_subtitle">%1$dsp</string>
@@ -274,6 +281,8 @@
     <string name="settings_toolbar_key_scale">Масштаб клавиш: %1$d%%</string>
     <string name="settings_toolbar_uniform_grid">Единая сетка клавиш</string>
     <string name="settings_toolbar_uniform_grid_desc">Каждая клавиша занимает ячейку одинаковой ширины, как в Termux; длинные подписи переносятся. Без бокового скролла.</string>
+    <string name="settings_toolbar_haptic_feedback">Тактильный отклик</string>
+    <string name="settings_toolbar_haptic_feedback_desc">Лёгкая вибрация при нажатии клавиш панели инструментов. Учитывает системную настройку вибрации.</string>
     <string name="settings_terminal_font_title">Шрифт терминала</string>
     <string name="settings_terminal_font_default_label">Hack Nerd Font Mono (по умолчанию)</string>
     <string name="settings_terminal_font_custom_fmt">Пользовательский: %1$s</string>
@@ -296,7 +305,7 @@
     <string name="settings_keyboard_mode_subtitle_custom">Custom — выбранные пользователем флаги EditorInfo</string>
     <string name="settings_keyboard_mode_subtitle_secure">Secure — по умолчанию, подавляет автокоррекцию</string>
     <string name="settings_keyboard_mode_secure_label">Защищённый (по умолчанию)</string>
-    <string name="settings_keyboard_mode_secure_desc">Настоящая экранная клавиатура с флагами конфиденциальности: микрофон Gboard, автокоррекция, свайп-набор и помощник набора отключены. Лучший выбор для ввода паролей; работает и с Bluetooth-клавиатурами.</string>
+    <string name="settings_keyboard_mode_secure_desc">Настоящая экранная клавиатура с флагами конфиденциальности: микрофон Gboard, автокоррекция, свайп-набор и помощник набора отключены. Лучший выбор для ввода паролей; работает и с Bluetooth-клавиатурами. В этом режиме отключён ввод китайского/японского/корейского (CJK). Для ввода CJK используйте переключатель 中 (композиция) на панели инструментов или стандартный режим.</string>
     <string name="settings_keyboard_mode_standard_label">Стандартный</string>
     <string name="settings_keyboard_mode_standard_desc">Все возможности Gboard — голосовой ввод, свайп-набор, автокоррекция, предсказание слов. Выберите, если клавиатура не работает в защищённом режиме или нужна автокоррекция.</string>
     <string name="settings_keyboard_mode_raw_label">Raw — только Bluetooth/USB</string>
@@ -308,6 +317,8 @@
     <string name="settings_ctrl_shift_v_subtitle">Ctrl+Shift+V на физической клавиатуре вставляет из буфера обмена Android. В выключенном состоянии клавиши передаются в удалённую оболочку.</string>
     <string name="settings_auto_show_keyboard_title">Показывать клавиатуру при открытии терминала</string>
     <string name="settings_auto_show_keyboard_subtitle">Программная клавиатура появляется автоматически при открытии или переключении терминальной сессии. Отключите, чтобы скрывать её в сессиях только для чтения; клавиша клавиатуры на панели инструментов и двойное нажатие по-прежнему вызывают её</string>
+    <string name="settings_default_compose_mode_title">Режим композиции CJK по умолчанию</string>
+    <string name="settings_default_compose_mode_subtitle">Запускать новые сеансы терминала в режиме композиции (中), чтобы ввод китайского/японского/корейского работал без переключения 中 каждый сеанс. Клавиша 中 на панели инструментов по-прежнему отключает его для сеанса</string>
 
     <!-- Navigation Tabs dialog -->
 
@@ -343,9 +354,9 @@
     <string name="settings_reverse_tunnel_subtitle_set">Туннель к \"%1$s\" — сохраняется при смене Wi-Fi и перезапуске приложения</string>
     <string name="settings_reverse_tunnel_subtitle_unset">Не задана — конечная точка доступна только на устройстве</string>
     <string name="settings_reverse_tunnel_none">Нет (только на устройстве)</string>
-    <string name="settings_mcp_wireguard_title">Открыть через туннель WireGuard</string>
-    <string name="settings_mcp_wireguard_subtitle_on">Включено — также доступно по адресу &lt;wg-ip&gt;:8730 в активном туннеле WireGuard</string>
-    <string name="settings_mcp_wireguard_subtitle_off">Отключено — включите для доступа к конечной точке через активный туннель WireGuard</string>
+    <string name="settings_mcp_wireguard_title">Открыть через туннель Haven</string>
+    <string name="settings_mcp_wireguard_subtitle_on">Включено — доступно через выбранный туннель WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN или AnyConnect</string>
+    <string name="settings_mcp_wireguard_subtitle_off">Отключено — включите для работы MCP через туннель Haven</string>
     <string name="settings_mcp_lan_title">Открыть через Wi-Fi/LAN</string>
     <string name="settings_mcp_lan_subtitle_on">Включено — также доступно по адресу &lt;device-lan-ip&gt;:8730 в локальной сети</string>
     <string name="settings_mcp_lan_subtitle_off">Отключено — включите для прямого доступа с устройства в той же Wi-Fi/LAN-сети</string>
@@ -507,6 +518,11 @@
     </plurals>
     <string name="settings_hide_nav_bar_in_terminal_title">Скрывать панель вкладок приложения в терминале</string>
     <string name="settings_hide_nav_bar_in_terminal_subtitle">Скрывает нижнюю панель вкладок Haven на экране терминала. Строка состояния и панель навигации Android остаются видимыми.</string>
+    <string name="settings_shortcut_toolbar_title">Панель ярлыков</string>
+    <string name="settings_shortcut_toolbar_subtitle">Дополнительные ряды клавиш под терминалом. «Авто» скрывает их, пока подключена физическая клавиатура.</string>
+    <string name="settings_shortcut_toolbar_show">Всегда показывать</string>
+    <string name="settings_shortcut_toolbar_auto">Авто</string>
+    <string name="settings_shortcut_toolbar_hide">Всегда скрывать</string>
     <string name="settings_credential_keystore_broken_title">Хранилище учётных данных недоступно</string>
     <string name="settings_credential_keystore_broken_subtitle">Хранилище ключей этого устройства потеряло ключ учётных данных Haven. Сохранённые пароли нельзя прочитать, а новые — сохранить. Нажмите, чтобы восстановить.</string>
     <string name="settings_credential_reset_title">Восстановить хранилище учётных данных?</string>
@@ -566,6 +582,8 @@
     <string name="settings_sudo_prompt_detection_subtitle">Предлагать биометрическое автозаполнение при запросах [sudo] и doas. Пароли хранятся в зашифрованном виде в Android Keystore на этом устройстве, требуют биометрической разблокировки при каждом использовании и никогда не передаются инструментам ИИ/MCP.</string>
     <string name="settings_root_files_title">Файловый менеджер Root (/)</string>
     <string name="settings_root_files_subtitle">Показывать вкладку Root (/) в «Файлах», запрашивающую su только при открытии. Выключено по умолчанию и изолировано от инструментов MCP.</string>
+    <string name="settings_root_shell_init_mnt_ns_title">Root-оболочка: пространство монтирования init</string>
+    <string name="settings_root_shell_init_mnt_ns_subtitle">Входить в пространство имён монтирования Android init (PID 1) через nsenter -t 1 -m в root-сеансах Android Shell. Выключено по умолчанию; при отказе продолжает в текущем пространстве.</string>
 
     <!-- Offline user guide (#833) -->
     <string name="settings_user_guide_title">Руководство пользователя</string>
@@ -601,4 +619,48 @@
     <string name="settings_mcp_https_p12_imported_toast">Собственный HTTPS-сертификат импортирован</string>
     <string name="settings_mcp_https_p12_import_failed_toast">Не удалось импортировать пакет PKCS#12: %1$s</string>
     <string name="settings_mcp_https_p12_cleared_toast">Возвращён автоматически созданный корневой CA</string>
+    <string name="settings_update_view_changelog_subtitle">Нажмите, чтобы прочитать список изменений или открыть страницу выпуска</string>
+    <string name="settings_update_changelog_dialog_title">Что нового в %1$s</string>
+    <string name="settings_update_changelog_empty">К этой сборке не приложено описание изменений.</string>
+    <string name="settings_update_open_github_release">Открыть страницу выпуска</string>
+    <string name="settings_update_fdroid_subtitle">Установлено из F-Droid — нажмите, чтобы открыть Haven в F-Droid</string>
+    <string name="settings_about_rolling_release">Haven выпускает непрерывные обновления по мере готовности исправлений; проверяйте описание изменений перед обновлением.</string>
+    <string name="settings_update_download_install">Скачать и установить</string>
+    <string name="settings_update_downloading_pct">Загрузка и проверка… %1$d%%</string>
+    <string name="settings_update_downloading">Загрузка и проверка…</string>
+    <string name="settings_update_installed_shizuku">Обновление установлено через Shizuku. Перезапустите Haven для завершения.</string>
+    <string name="settings_update_installer_opened">Проверенный APK передан системному установщику.</string>
+    <string name="settings_update_install_failed">Ошибка обновления: %1$s</string>
+    <string name="settings_mcp_tunnel_url_title">Скопировать URL туннеля MCP</string>
+    <string name="settings_mcp_tunnel_carrier_title">Несущий туннель</string>
+    <string name="settings_mcp_tunnel_carrier_auto">Автоматически (первый активный туннель)</string>
+    <string name="settings_mcp_tunnel_tls_title">Режим TLS туннеля</string>
+    <string name="settings_mcp_tunnel_tls_auto">Авто (HTTP в E2E-сетях, HTTPS в OpenVPN/AnyConnect)</string>
+    <string name="settings_mcp_tunnel_tls_always">Всегда требовать HTTPS (TLS)</string>
+    <string name="settings_mcp_tunnel_allowlist_title">Разрешённые IP / CIDR пиров туннеля</string>
+    <string name="settings_mcp_tunnel_allowlist_any">Любой узел в выбранном туннеле</string>
+    <string name="settings_mcp_tunnel_allowlist_hint">IPv4/IPv6-адреса или префиксы CIDR через запятую (пусто — разрешить всех в туннеле).</string>
+    <string name="settings_mcp_allow_pairings_title">Разрешить новые сопряжения MCP</string>
+    <string name="settings_mcp_allow_pairings_on">Открыто — новые клиенты запрашивают подтверждение на устройстве</string>
+    <string name="settings_mcp_allow_pairings_off">Заблокировано — новые запросы отклоняются, выданные токены продолжают работать</string>
+    <string name="settings_mutiny_pair_title">Сопрячь рабочий стол Mutiny</string>
+    <string name="settings_mutiny_pair_subtitle">Подключиться к терминалу Mutiny через туннель Haven или SSH-проброс</string>
+    <string name="settings_mutiny_pairing_wait">Ожидание подтверждения в Mutiny на компьютере…</string>
+    <string name="settings_mutiny_revoke">Отозвать узел Mutiny</string>
+    <string name="settings_mutiny_field_label">Имя узла</string>
+    <string name="settings_mutiny_field_url">HTTP MCP URL для Mutiny</string>
+    <string name="settings_mutiny_direct_loopback">Прямой loopback / overlay IP (без туннеля)</string>
+    <string name="settings_mutiny_field_token">Токен (необязательно — оставьте пустым для подтверждения в окне)</string>
+    <string name="settings_mutiny_pair_action">Сопрячь</string>
+    <string name="settings_mutiny_paired_toast">Сопряжено с Mutiny (%1$s)</string>
+    <string name="settings_ssh_refuse_rsa_title">Запрещать алгоритмы RSA в SSH по умолчанию</string>
+    <string name="settings_ssh_refuse_rsa_subtitle">Запрещает ключи хоста и вход по RSA в профилях SSH, если не переопределено в подключении</string>
+    <string name="settings_ssh_require_pq_kex_title">Требовать постквантовый SSH KEX по умолчанию</string>
+    <string name="settings_ssh_require_pq_kex_subtitle">Требует mlkem768x25519 или sntrup761x25519 в профилях SSH, если не переопределено в подключении</string>
+    <string name="settings_desktop_scroll_speed_title">Скорость прокрутки двумя пальцами на рабочем столе</string>
+    <string name="settings_desktop_scroll_speed_subtitle">%1$.2f× — насколько прокрутка двумя пальцами сдвигает удалённую страницу</string>
+    <string name="settings_desktop_scroll_speed_value">%1$.2f×</string>
+    <string name="settings_desktop_scroll_speed_hint">Чем больше значение, тем дальше прокрутка за один жест. Действует, когда режим двух пальцев на панели рабочего стола — прокрутка.</string>
+    <string name="settings_desktop_scroll_inertia_title">Инерционная прокрутка рабочего стола</string>
+    <string name="settings_desktop_scroll_inertia_subtitle">Быстрый жест двумя пальцами продолжает прокрутку удалённой страницы и плавно останавливает её, как тачпад ноутбука</string>
 </resources>

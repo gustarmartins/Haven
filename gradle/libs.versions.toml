@@ -6,7 +6,7 @@ hilt = "2.60.1"
 room = "2.7.1"
 datastore = "1.3.0"
 tink = "1.24.0"
-biometric = "1.4.0-beta01"
+biometric = "1.4.0-rc01"
 jsch = "2.28.8"
 # ssh-proto (ConnectBot sshlib) — the second SSH engine (#58). Kotlin
 # coroutines SSH client; Haven contributed exec/subsystem/SFTP/SK upstream.
@@ -14,6 +14,9 @@ sshlib = "0.6.9"
 smbj = "0.15.0"
 termlib = "0.0.22"
 sora-editor = "0.23.6"
+# commonmark-java (BSD-2, pure Java, no transitive deps beyond nibor autolink)
+# parses Markdown for the file browser's preview; rendering is our own Compose.
+commonmark = "0.33.0"
 bouncycastle = "1.84"
 # 5.19.1 to match prns/prns-host/bindings/jvm (JNA enforces jar↔jnidispatch
 # version pairing at load, so the AAR's native must match the strictest jar).
@@ -37,7 +40,7 @@ orgjson = "20260814"
 # terminal's Scan/Recognize attach options and remote-desktop MCP OCR.
 # ZXing core is pure Java (Apache 2.0). ONNX Runtime is MIT-licensed on Central.
 zxing = "3.5.4"
-onnxruntime = "1.31.1"
+onnxruntime = "1.32.0"
 # USB serial driver library (mik3y). MIT-licensed, no transitive deps — pure
 # Android USB host API. Drives CDC-ACM + CH34x/FTDI/CP21xx/Prolific adapters
 # for the USB-serial terminal connection type. JitPack, like jsch.
@@ -127,13 +130,21 @@ desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", ver
 sora-editor = { group = "io.github.Rosemoe.sora-editor", name = "editor", version.ref = "sora-editor" }
 sora-editor-textmate = { group = "io.github.Rosemoe.sora-editor", name = "language-textmate", version.ref = "sora-editor" }
 
+# Markdown
+commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
+commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
+commonmark-ext-gfm-strikethrough = { group = "org.commonmark", name = "commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+commonmark-ext-gfm-alerts = { group = "org.commonmark", name = "commonmark-ext-gfm-alerts", version.ref = "commonmark" }
+commonmark-ext-task-list-items = { group = "org.commonmark", name = "commonmark-ext-task-list-items", version.ref = "commonmark" }
+commonmark-ext-autolink = { group = "org.commonmark", name = "commonmark-ext-autolink", version.ref = "commonmark" }
+
 # Coroutines
 coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
 # Testing
 junit = { group = "junit", name = "junit", version = "4.13.2" }
-mockk = { group = "io.mockk", name = "mockk", version = "1.14.11" }
+mockk = { group = "io.mockk", name = "mockk", version = "1.14.12" }
 coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 turbine = { group = "app.cash.turbine", name = "turbine", version = "1.2.1" }
 robolectric = { group = "org.robolectric", name = "robolectric", version = "4.16.1" }

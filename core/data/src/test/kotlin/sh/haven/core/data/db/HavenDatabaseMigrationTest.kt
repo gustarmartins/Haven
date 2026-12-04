@@ -60,7 +60,19 @@ class HavenDatabaseMigrationTest {
             HavenDatabase::class.java,
             dbName,
         )
-            .addMigrations(HavenDatabase.MIGRATION_87_88, HavenDatabase.MIGRATION_88_89, HavenDatabase.MIGRATION_89_90)
+            .addMigrations(
+                HavenDatabase.MIGRATION_87_88,
+                HavenDatabase.MIGRATION_88_89,
+                HavenDatabase.MIGRATION_89_90,
+                HavenDatabase.MIGRATION_90_91,
+                HavenDatabase.MIGRATION_91_92,
+                HavenDatabase.MIGRATION_92_93,
+                HavenDatabase.MIGRATION_93_94,
+                HavenDatabase.MIGRATION_94_95,
+                HavenDatabase.MIGRATION_95_96,
+                HavenDatabase.MIGRATION_96_97,
+                HavenDatabase.MIGRATION_97_98,
+            )
             .build()
 
         db.openHelper.writableDatabase // force open + migration
@@ -91,7 +103,18 @@ class HavenDatabaseMigrationTest {
             HavenDatabase::class.java,
             dbName,
         )
-            .addMigrations(HavenDatabase.MIGRATION_88_89, HavenDatabase.MIGRATION_89_90)
+            .addMigrations(
+                HavenDatabase.MIGRATION_88_89,
+                HavenDatabase.MIGRATION_89_90,
+                HavenDatabase.MIGRATION_90_91,
+                HavenDatabase.MIGRATION_91_92,
+                HavenDatabase.MIGRATION_92_93,
+                HavenDatabase.MIGRATION_93_94,
+                HavenDatabase.MIGRATION_94_95,
+                HavenDatabase.MIGRATION_95_96,
+                HavenDatabase.MIGRATION_96_97,
+                HavenDatabase.MIGRATION_97_98,
+            )
             .build()
 
         db.openHelper.writableDatabase
@@ -138,7 +161,17 @@ class HavenDatabaseMigrationTest {
             HavenDatabase::class.java,
             dbName,
         )
-            .addMigrations(HavenDatabase.MIGRATION_89_90)
+            .addMigrations(
+                HavenDatabase.MIGRATION_89_90,
+                HavenDatabase.MIGRATION_90_91,
+                HavenDatabase.MIGRATION_91_92,
+                HavenDatabase.MIGRATION_92_93,
+                HavenDatabase.MIGRATION_93_94,
+                HavenDatabase.MIGRATION_94_95,
+                HavenDatabase.MIGRATION_95_96,
+                HavenDatabase.MIGRATION_96_97,
+                HavenDatabase.MIGRATION_97_98,
+            )
             .build()
 
         db.openHelper.writableDatabase
@@ -223,6 +256,14 @@ class HavenDatabaseMigrationTest {
                 HavenDatabase.MIGRATION_87_88,
                 HavenDatabase.MIGRATION_88_89,
                 HavenDatabase.MIGRATION_89_90,
+                HavenDatabase.MIGRATION_90_91,
+                HavenDatabase.MIGRATION_91_92,
+                HavenDatabase.MIGRATION_92_93,
+                HavenDatabase.MIGRATION_93_94,
+                HavenDatabase.MIGRATION_94_95,
+                HavenDatabase.MIGRATION_95_96,
+                HavenDatabase.MIGRATION_96_97,
+                HavenDatabase.MIGRATION_97_98,
             )
             .build()
 
@@ -232,7 +273,7 @@ class HavenDatabaseMigrationTest {
                 // 87→88 landed: the seeded software row is NULL-aliased.
                 assertNull(db.sshKeyDao().getById("chain-1")?.hardwareAlias)
             }
-            // 86→87, 88→89, and 89→90 landed: GLKVM columns, keyboardLayout, and localShellMode exist.
+            // 86→87, 88→89, 89→90, and 90→91 landed.
             val profileColumns = db.openHelper.readableDatabase
                 .query("PRAGMA table_info(connection_profiles)").use { c ->
                     val idx = c.getColumnIndex("name")
@@ -244,11 +285,141 @@ class HavenDatabaseMigrationTest {
                     setOf(
                         "glkvmPort", "glkvmPassword", "glkvmTargetLayout",
                         "glkvmSshForward", "glkvmSshProfileId", "keyboardLayout",
-                        "localShellMode",
+                        "localShellMode", "localShellRoot", "localWorkingDir",
+                        "localColorPrompt", "localCustomPs1", "localShellCommand",
+                        "rdpClipboard", "rdpAudioMode", "rdpSharedFolderUri",
+                        "rdpLocation", "rdpCamera", "rdpMicrophone",
+                        "rdpUseKerberos", "rdpKdcUrl",
                     ),
                 ),
             )
             assertTrue(db.openHelper.readableDatabase.isDatabaseIntegrityOk)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `migration 90 to 92 adds rdpClipboard rdpAudioMode and rdpSharedFolderUri with safe defaults`() {
+        val dbName = "migration-test-90.db"
+        helper.createDatabase(dbName, 90).close()
+
+        val db = Room.databaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            HavenDatabase::class.java,
+            dbName,
+        )
+            .addMigrations(
+                HavenDatabase.MIGRATION_90_91,
+                HavenDatabase.MIGRATION_91_92,
+                HavenDatabase.MIGRATION_92_93,
+                HavenDatabase.MIGRATION_93_94,
+                HavenDatabase.MIGRATION_94_95,
+                HavenDatabase.MIGRATION_95_96,
+                HavenDatabase.MIGRATION_96_97,
+                HavenDatabase.MIGRATION_97_98,
+            )
+            .build()
+
+        db.openHelper.writableDatabase
+        try {
+            runBlocking {
+                val dao = db.connectionDao()
+                val customRdp = sh.haven.core.data.db.entities.ConnectionProfile(
+                    id = "rdp-custom-1",
+                    label = "Win11 Workstation",
+                    host = "192.168.1.50",
+                    port = 3389,
+                    username = "alice",
+                    connectionType = "RDP",
+                    rdpClipboard = true,
+                    rdpAudioMode = "PLAY_ON_SERVER",
+                    rdpSharedFolderUri = "content://com.android.externalstorage.documents/tree/primary%3ADownload",
+                    rdpLocation = true,
+                    rdpCamera = true,
+                    rdpMicrophone = true,
+                )
+                dao.upsert(customRdp)
+                val loaded = dao.getById("rdp-custom-1")
+                assertEquals(true, loaded?.rdpClipboard)
+                assertEquals(
+                    sh.haven.core.data.db.entities.ConnectionProfile.RdpAudioMode.PLAY_ON_SERVER,
+                    loaded?.resolvedRdpAudioMode,
+                )
+                assertEquals(
+                    "content://com.android.externalstorage.documents/tree/primary%3ADownload",
+                    loaded?.rdpSharedFolderUri,
+                )
+                assertEquals(true, loaded?.rdpLocation)
+                assertEquals(true, loaded?.rdpCamera)
+                assertEquals(true, loaded?.rdpMicrophone)
+
+                val defaultRdp = sh.haven.core.data.db.entities.ConnectionProfile(
+                    id = "rdp-default-1",
+                    label = "Default RDP",
+                    host = "192.168.1.51",
+                    port = 3389,
+                    username = "bob",
+                    connectionType = "RDP",
+                )
+                dao.upsert(defaultRdp)
+                val loadedDefault = dao.getById("rdp-default-1")
+                assertEquals(false, loadedDefault?.rdpClipboard)
+                assertEquals(
+                    sh.haven.core.data.db.entities.ConnectionProfile.RdpAudioMode.PLAY_ON_DEVICE,
+                    loadedDefault?.resolvedRdpAudioMode,
+                )
+                assertEquals(null, loadedDefault?.rdpSharedFolderUri)
+                assertEquals(false, loadedDefault?.rdpLocation)
+                assertEquals(false, loadedDefault?.rdpCamera)
+                assertEquals(false, loadedDefault?.rdpMicrophone)
+                assertEquals(false, loadedDefault?.rdpUseKerberos)
+                assertNull(loadedDefault?.rdpKdcUrl)
+                assertEquals(false, loadedDefault?.localShellRoot)
+                assertNull(loadedDefault?.localWorkingDir)
+                assertEquals(false, loadedDefault?.localColorPrompt)
+                assertNull(loadedDefault?.localCustomPs1)
+                assertNull(loadedDefault?.localShellCommand)
+
+                val rootLocal = sh.haven.core.data.db.entities.ConnectionProfile(
+                    id = "local-root-894",
+                    label = "Root Android Shell",
+                    host = "localhost",
+                    port = 0,
+                    username = "",
+                    connectionType = "LOCAL",
+                    useAndroidShell = true,
+                    localShellMode = "ANDROID_SHELL",
+                    localShellRoot = true,
+                    localWorkingDir = "/",
+                    localColorPrompt = true,
+                    localCustomPs1 = "[haven] # ",
+                    localShellCommand = "/data/adb/ksu/bin/zsh",
+                )
+                dao.upsert(rootLocal)
+                val loadedRootLocal = dao.getById("local-root-894")
+                assertEquals(true, loadedRootLocal?.localShellRoot)
+                assertEquals("/", loadedRootLocal?.localWorkingDir)
+                assertEquals(true, loadedRootLocal?.localColorPrompt)
+                assertEquals("[haven] # ", loadedRootLocal?.localCustomPs1)
+                assertEquals("/data/adb/ksu/bin/zsh", loadedRootLocal?.localShellCommand)
+
+                val krbRdp = sh.haven.core.data.db.entities.ConnectionProfile(
+                    id = "rdp-krb-920",
+                    label = "Corp Kerberos RDP",
+                    host = "win11.corp.example",
+                    port = 3389,
+                    username = "alice@corp.example",
+                    connectionType = "RDP",
+                    rdpUseNla = true,
+                    rdpUseKerberos = true,
+                    rdpKdcUrl = "tcp://dc01.corp.example:88",
+                )
+                dao.upsert(krbRdp)
+                val loadedKrb = dao.getById("rdp-krb-920")
+                assertEquals(true, loadedKrb?.rdpUseKerberos)
+                assertEquals("tcp://dc01.corp.example:88", loadedKrb?.rdpKdcUrl)
+            }
         } finally {
             db.close()
         }

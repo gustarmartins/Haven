@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Mekki Haven</string>
+    <string name="app_name">Haven (Mekki)</string>
 
 
     <!-- Common strings shared across modules -->
@@ -87,10 +87,10 @@
     <string name="app_desktop_delete_distro_confirm_title">%1$s हटाएँ?</string>
     <string name="app_desktop_delete_distro_confirm_body">यह rootfs को मिटा देता है और उसकी डिस्क जगह वापस ले लेता है। इस डिस्ट्रो में इंस्टॉल किए गए पैकेज और फ़ाइलें खो जाएँगी। अगली बार खोलने पर यह फिर से तैयार हो जाएगा।</string>
     <string name="app_desktop_add_distro">+ %1$s  (~%2$d MB)</string>
-    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s — एम्युलेटेड, धीमा  (~%3$d MB)</string>
+    <string name="app_desktop_add_foreign_distro">+ %1$s %2$s (एम्युलेटेड: धीमा, अधिक बैटरी खपत, ~%3$d MB)</string>
     <string name="app_desktop_add_distro_confirm_title">%1$s डाउनलोड करें?</string>
     <string name="app_desktop_add_distro_confirm_body">यह rootfs डाउनलोड और निकालेगा, लगभग %1$d MB। धीमे कनेक्शन पर कुछ समय लग सकता है।</string>
-    <string name="app_desktop_add_foreign_distro_confirm_body">यह emulated उपयोग के लिए %1$s rootfs डाउनलोड और निकालेगा, लगभग %2$d MB। धीमे कनेक्शन पर कुछ समय लग सकता है।</string>
+    <string name="app_desktop_add_foreign_distro_confirm_body">यह QEMU एम्युलेशन के लिए %1$s rootfs डाउनलोड और निकालेगा, लगभग %2$d MB। एम्युलेटेड डिस्ट्रो धीमे चलते हैं और नेटिव डिस्ट्रो की तुलना में अधिक CPU और बैटरी का उपयोग करते हैं। धीमे कनेक्शन पर कुछ समय लग सकता है।</string>
     <string name="app_desktop_usb_drive_picker_title">कौन-सी USB ड्राइव खोलें?</string>
     <string name="app_desktop_usb_route_title">%1$s कैसे खोलें?</string>
     <string name="app_desktop_usb_route_body">Android ने यह ड्राइव “%1$s” के रूप में माउंट की है। इसे सीधे ब्राउज़ करें (तेज़), या एक छोटी Linux VM में खोलें — चालू होने में धीमी, पर वह उन फ़ाइल सिस्टम को पढ़ सकती है जिन्हें Android नहीं पढ़ सकता, जैसे ext4/GPT पार्टीशन और LUKS।</string>
@@ -146,6 +146,10 @@
     <string name="app_agent_allow_for_minutes">%1$dm के लिए अनुमति दें</string>
     <string name="app_agent_pair">Pair</string>
     <string name="app_agent_block_client">ब्लॉक करें</string>
+    <string name="app_agent_egress_title">इंटरनेट एgress की अनुमति दें?</string>
+    <string name="app_agent_egress_scheme">स्कीम: %1$s</string>
+    <string name="app_agent_egress_allow_once">एक बार अनुमति दें</string>
+    <string name="app_agent_egress_allow_session">सत्र के लिए अनुमति दें</string>
     <string name="app_present_app_missing_details">ऐप विंडो में कनेक्शन विवरण गायब है।</string>
     <string name="app_present_dismiss">बंद करें</string>
     <string name="app_present_image_shared_cd">Agent द्वारा साझा की गई छवि</string>
@@ -404,4 +408,24 @@
     <string name="app_desktop_engine_description">नेटिव arm64 शेल और डेस्कटॉप के लिए इंजन। QEMU इम्यूलेशन, लो-पोर्ट रीमैपिंग या डायरेक्ट ट्रैफ़िक ब्लॉकिंग सक्रिय होने पर अपने-आप PRoot का उपयोग करता है।</string>
     <string name="app_desktop_engine_proot">PRoot (डिफ़ॉल्ट)</string>
     <string name="app_desktop_engine_chroot_ng">chroot-ng (seccomp, arm64)</string>
+    <string name="app_recipe_import_button">रेसिपी आयात करें…</string>
+    <string name="app_recipe_import_title">गेस्ट रेसिपी आयात करें</string>
+    <string name="app_recipe_import_description">HTTPS URL या JSON फ़ाइल से रेसिपी मैनिफ़ेस्ट लोड करें। जोड़ने से पहले शेल कमांड की समीक्षा करें।</string>
+    <string name="app_recipe_import_url_label">मैनिफ़ेस्ट HTTPS URL (वैकल्पिक)</string>
+    <string name="app_recipe_import_sha256_label">अपेक्षित SHA-256 (वैकल्पिक, 64 हेक्स)</string>
+    <string name="app_recipe_import_json_label">या रेसिपी JSON पेस्ट करें</string>
+    <string name="app_recipe_import_load_file">.json फ़ाइल लोड करें</string>
+    <string name="app_recipe_import_review">स्क्रिप्ट देखें</string>
+    <string name="app_recipe_import_confirm">रेसिपी जोड़ें</string>
+    <string name="widget_connections_title">Haven</string>
+    <string name="widget_connections_description">सहेजे गए SSH, डेस्कटॉप और स्टोरेज कनेक्शन तुरंत शुरू करें।</string>
+    <string name="widget_connections_empty">कोई सहेजा गया कनेक्शन नहीं</string>
+    <string name="widget_connections_filter_action">फ़िल्टर</string>
+    <string name="widget_config_title">कनेक्शन विजेट कॉन्फ़िगर करें</string>
+    <string name="widget_config_group_heading">यहाँ से कनेक्शन दिखाएँ</string>
+    <string name="widget_config_all_connections">सभी कनेक्शन</string>
+    <string name="widget_config_sort_heading">क्रम</string>
+    <string name="widget_config_sort_saved">सहेजा गया क्रम</string>
+    <string name="widget_config_sort_recent">हाल ही में जुड़े पहले</string>
+    <string name="widget_config_save">सहेजें</string>
 </resources>

@@ -227,7 +227,7 @@ internal class DesktopToolProvider(
         ) { args -> captureDesktop(args) },
 
         "capture_desktop_tab" to ToolHandler(
-            description = "Capture what a remote-desktop VIEWER tab (RDP, VNC, SPICE, or GLKVM) is actually rendering, INLINE as an image — the framebuffer the user sees, with the server cursor composited on top at the tracked pointer position. This is distinct from capture_desktop, which screenshots an in-guest X11/VNC desktop; this one captures the RDP/VNC/SPICE client viewer (e.g. to verify colours and the cursor against a remote Windows/Linux server). Optionally pass regionX/regionY/regionWidth/regionHeight to crop to a specific region of interest. Pass profileId to pick a tab (from list_desktop_sessions); omit it when exactly one desktop tab is open. Returns the image plus { profileId, protocol, width, height, imageWidth, imageHeight, region?, hasCursor, cursorWidth?, cursorHeight?, hotspotX?, hotspotY?, pointerX?, pointerY?, format }.",
+            description = "Capture what a remote-desktop VIEWER tab (RDP, VNC, SPICE, or GLKVM) is actually rendering, INLINE as an image — the framebuffer the user sees, with the server cursor composited on top at the tracked pointer position. This is distinct from capture_desktop, which screenshots an in-guest X11/VNC desktop; this one captures the RDP/VNC/SPICE client viewer (e.g. to verify colours and the cursor against a remote Windows/Linux server). Optionally pass regionX/regionY/regionWidth/regionHeight to crop to a specific region of interest. Pass profileId to pick a tab (from list_desktop_sessions); omit it when exactly one desktop tab is open. Returns the image plus { profileId, protocol, width, height, imageWidth, imageHeight, region?, hasCursor, cursorWidth?, cursorHeight?, hotspotX?, hotspotY?, pointerX?, pointerY?, pointerIsLastSent?, jiggler?, hidInactivityS?, format }. pointerIsLastSent=true (GLKVM) means pointerX/Y is the last position Haven sent and the KVM mouse jiggler may have drifted it; jiggler reports the wobble {enabled,active,interval,schedule}; hidInactivityS (upstream PiKVM only, null on the GL fork) is seconds since any HID input.",
             inputSchema = objectSchema {
                 string("profileId", "Profile id of the desktop tab (from list_desktop_sessions). Omit when exactly one tab is open.")
                 integer("maxWidth", "Downscale so the image is at most this many pixels wide. Default 1920 (1:1 for 1080p desktops; clamped 160–4096).")
@@ -281,7 +281,7 @@ internal class DesktopToolProvider(
         ) { args -> tapDesktopTab(args) },
 
         "inspect_desktop_tab" to ToolHandler(
-            description = "Run RapidOCR + a 2D k-d tree spatial index over a remote-desktop VIEWER tab (VNC, RDP, SPICE, or GLKVM) in full framebuffer pixel coordinates (matching tap_desktop_tab). Uses perceptual tile-grid caching to ignore HDMI/JPEG noise and GLKVM hardware mouse-wobbler motion outside text boxes, plus per-line crop caching so partial screen updates only re-recognize changed lines. Pass regionX/regionY/regionWidth/regionHeight to restrict OCR to a region of interest while keeping coordinates in full-framebuffer space. Supports five query modes: (1) mode=\"at\" (or pass x and y): coordinate k-d tree lookup returning containing elements and k nearest neighbors; (2) mode=\"find\" (or pass query): text search (substring or exact=true, optionally restricted to minX..maxX / minY..maxY and ranked by nearX/nearY); (3) mode=\"lines\": compact flat list of detected lines [{id, text, score, bbox, center}] without per-word repetition; (4) mode=\"diff\": returns only addedLines, removedLines, and unchangedLineCount compared to the previous inspection on this tab; (5) mode=\"tree\" (default when no query or x/y given): full blocks -> lines -> words hierarchy.",
+            description = "Run RapidOCR + a 2D k-d tree spatial index over a remote-desktop VIEWER tab (VNC, RDP, SPICE, or GLKVM) in full framebuffer pixel coordinates (matching tap_desktop_tab). Uses perceptual tile-grid caching to ignore HDMI/JPEG noise and GLKVM mouse-wobbler motion outside text boxes (the wobble-ignore is gated on the KVM jiggler being active, so real tiny changes are not dropped when it is off), plus per-line crop caching so partial screen updates only re-recognize changed lines. Also returns pointerIsLastSent, jiggler state, and hidInactivityS (upstream PiKVM) to help tell wobble apart from a human or a real UI change. Pass regionX/regionY/regionWidth/regionHeight to restrict OCR to a region of interest while keeping coordinates in full-framebuffer space. Supports five query modes: (1) mode=\"at\" (or pass x and y): coordinate k-d tree lookup returning containing elements and k nearest neighbors; (2) mode=\"find\" (or pass query): text search (substring or exact=true, optionally restricted to minX..maxX / minY..maxY and ranked by nearX/nearY); (3) mode=\"lines\": compact flat list of detected lines [{id, text, score, bbox, center}] without per-word repetition; (4) mode=\"diff\": returns only addedLines, removedLines, and unchangedLineCount compared to the previous inspection on this tab; (5) mode=\"tree\" (default when no query or x/y given): full blocks -> lines -> words hierarchy.",
             inputSchema = objectSchema {
                 string("profileId", "Profile id of the desktop tab (from list_desktop_sessions). Omit when exactly one tab is open.")
                 string("mode", "Query mode: \"auto\" (default: coordinate lookup if x/y set, text search if query set, else full tree), \"at\", \"find\", \"lines\" (compact line list without word bloat), \"diff\" (added/removed lines since previous inspection), or \"tree\".", enum = listOf("auto", "at", "find", "lines", "diff", "tree"))
@@ -1060,6 +1060,11 @@ internal class DesktopToolProvider(
                 }
                 put("pointerX", px)
                 put("pointerY", py)
+                // GLKVM has no server-cursor tracking: pointerX/Y is the last position
+                // Haven sent, which the KVM's mouse jiggler can drift between actions.
+                put("pointerIsLastSent", handle.protocol == "GLKVM")
+                handle.hidInactivity?.invoke()?.let { put("hidInactivityS", it) }
+                handle.jigglerState?.invoke()?.let { put("jiggler", it) }
                 if (activeBounds != null) {
                     put("activeLeftPx", activeBounds.first)
                     put("activeWidthPx", activeBounds.second)
@@ -1113,37 +1118,48 @@ internal class DesktopToolProvider(
         val settleMs = args.optInt("settleMs", 250).coerceIn(0, 5000)
         if (settleMs > 0) kotlinx.coroutines.delay(settleMs.toLong())
 
-        if (wantInspect && textRecognizer != null && desktopSessionRegistry.frameHandle(pid) != null) {
-            val inspectArgs = JSONObject().apply {
-                put("profileId", pid)
-                put("mode", inspectAfter)
-                put("forceRefresh", true)
-                for (k in listOf("regionX", "regionY", "regionWidth", "regionHeight", "x", "y")) {
-                    if (args.has(k) && !args.isNull(k)) put(k, args.getInt(k))
+        return try {
+            if (wantInspect && textRecognizer != null && desktopSessionRegistry.frameHandle(pid) != null) {
+                val inspectArgs = JSONObject().apply {
+                    put("profileId", pid)
+                    put("mode", inspectAfter)
+                    put("forceRefresh", true)
+                    for (k in listOf("regionX", "regionY", "regionWidth", "regionHeight", "x", "y")) {
+                        if (args.has(k) && !args.isNull(k)) put(k, args.getInt(k))
+                    }
                 }
+                val insp = inspectDesktopTab(inspectArgs)
+                structured.put("inspection", insp)
             }
-            val insp = inspectDesktopTab(inspectArgs)
-            structured.put("inspection", insp)
-        }
 
-        if (!wantScreenshot) return structured
-
-        val captureArgs = JSONObject().apply {
-            put("profileId", pid)
-            put("forceRefresh", !wantInspect)
-            if (args.has("maxWidth")) put("maxWidth", args.optInt("maxWidth", 1280))
-            if (args.has("format")) put("format", args.optString("format", "jpeg"))
-            for (k in listOf("regionX", "regionY", "regionWidth", "regionHeight")) {
-                if (args.has(k) && !args.isNull(k)) put(k, args.getInt(k))
+            if (!wantScreenshot) {
+                structured
+            } else {
+                val captureArgs = JSONObject().apply {
+                    put("profileId", pid)
+                    put("forceRefresh", !wantInspect)
+                    if (args.has("maxWidth")) put("maxWidth", args.optInt("maxWidth", 1280))
+                    if (args.has("format")) put("format", args.optString("format", "jpeg"))
+                    for (k in listOf("regionX", "regionY", "regionWidth", "regionHeight")) {
+                        if (args.has(k) && !args.isNull(k)) put(k, args.getInt(k))
+                    }
+                }
+                val cap = captureDesktopTab(captureArgs)
+                structured.put("screenshot", cap.structured)
+                ToolResult.Image(
+                    base64 = cap.base64,
+                    mimeType = cap.mimeType,
+                    structured = structured,
+                )
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            // The HID action itself already completed; preserve the result so
+            // callers do not blindly replay input when only observation failed.
+            structured.put("postActionError", e.message ?: e.javaClass.simpleName)
+            structured
         }
-        val cap = captureDesktopTab(captureArgs)
-        structured.put("screenshot", cap.structured)
-        return ToolResult.Image(
-            base64 = cap.base64,
-            mimeType = cap.mimeType,
-            structured = structured,
-        )
     }
 
     private fun filterMatchesByBounds(
@@ -1288,11 +1304,12 @@ internal class DesktopToolProvider(
         } ?: handle.frame())
             ?: throw McpError(-32603, "Desktop '$pid' has not rendered a frame yet — wait for it to connect.")
         val region = args?.let { parseRegionArg(it, src.width, src.height) }
+        val wobbleExpected = handle.wobbleExpected?.invoke() ?: true
         return try {
             if (region != null) {
-                recognizer.recognizeIndex(src, forceRefresh = forceRefresh, region = region)
+                recognizer.recognizeIndex(src, forceRefresh = forceRefresh, region = region, wobbleExpected = wobbleExpected)
             } else {
-                recognizer.recognizeIndex(src, forceRefresh = forceRefresh)
+                recognizer.recognizeIndex(src, forceRefresh = forceRefresh, wobbleExpected = wobbleExpected)
             }
         } catch (e: Exception) {
             throw McpError(-32603, e.message ?: "RapidOCR failed on desktop '$pid'")
@@ -1359,6 +1376,9 @@ internal class DesktopToolProvider(
             put("wordCount", index.wordCount)
             put("pointerX", pointerX)
             put("pointerY", pointerY)
+            put("pointerIsLastSent", handle.protocol == "GLKVM")
+            handle.hidInactivity?.invoke()?.let { put("hidInactivityS", it) }
+            handle.jigglerState?.invoke()?.let { put("jiggler", it) }
             put("mode", resolvedMode)
             put("userInteractedSinceLastAgentAction", userInteractedSinceLastAgent)
             put("recentUserInteractions", recentUserJson)
@@ -1807,14 +1827,18 @@ internal class DesktopToolProvider(
                     )
                 }
             if (chordKeys.isNotEmpty() && sendKey != null) {
-                for (k in chordKeys) {
-                    sendKey(k, true)
-                    kotlinx.coroutines.delay(15)
-                }
-                kotlinx.coroutines.delay(25)
-                for (k in chordKeys.asReversed()) {
-                    sendKey(k, false)
-                    kotlinx.coroutines.delay(15)
+                val pressed = mutableListOf<String>()
+                try {
+                    for (k in chordKeys) {
+                        pressed.add(k)
+                        sendKey(k, true)
+                        kotlinx.coroutines.delay(15)
+                    }
+                    kotlinx.coroutines.delay(25)
+                } finally {
+                    for (k in pressed.asReversed()) {
+                        runCatching { sendKey(k, false) }
+                    }
                 }
             }
             if (rawKey.isNotEmpty() && sendKey != null) {
@@ -1825,20 +1849,44 @@ internal class DesktopToolProvider(
                     if (shift) add("ShiftLeft")
                     if (meta) add("MetaLeft")
                 }
-                for (m in mods) sendKey(m, true)
-                repeat(repeatCount) { i ->
-                    if (i > 0) kotlinx.coroutines.delay(15)
-                    sendKey(code, true)
-                    kotlinx.coroutines.delay(15)
-                    sendKey(code, false)
+                val pressedMods = mutableListOf<String>()
+                var keyDown = false
+                try {
+                    for (m in mods) {
+                        pressedMods.add(m)
+                        sendKey(m, true)
+                    }
+                    repeat(repeatCount) { i ->
+                        if (i > 0) kotlinx.coroutines.delay(15)
+                        keyDown = true
+                        sendKey(code, true)
+                        kotlinx.coroutines.delay(15)
+                        sendKey(code, false)
+                        keyDown = false
+                    }
+                } finally {
+                    if (keyDown) {
+                        runCatching { sendKey(code, false) }
+                    }
+                    for (m in pressedMods.asReversed()) {
+                        runCatching { sendKey(m, false) }
+                    }
                 }
-                for (m in mods.asReversed()) sendKey(m, false)
             }
             if (pressEnter) {
                 if (sendKey != null) {
-                    sendKey("Enter", true)
-                    kotlinx.coroutines.delay(15)
-                    sendKey("Enter", false)
+                    var enterDown = false
+                    try {
+                        enterDown = true
+                        sendKey("Enter", true)
+                        kotlinx.coroutines.delay(15)
+                        sendKey("Enter", false)
+                        enterDown = false
+                    } finally {
+                        if (enterDown) {
+                            runCatching { sendKey("Enter", false) }
+                        }
+                    }
                 } else {
                     h.typeText?.invoke("\n")
                 }

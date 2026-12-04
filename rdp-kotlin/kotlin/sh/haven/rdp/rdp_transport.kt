@@ -100,7 +100,15 @@ internal open class ForeignBytes : Structure() {
     class ByValue : ForeignBytes(), Structure.ByValue
 }
 
-// Converter for `&[u8]` / `[ByRef] bytes` arguments.
+// Converter for `&[u8]` / `[ByRef] bytes` AND `&mut [u8]` / `[ByMutRef] bytes`
+// arguments.
+//
+// Both take the identical zero-copy path: a direct `ByteBuffer`'s native
+// address is handed to Rust as a borrow for the duration of the (synchronous)
+// call. For `&mut [u8]` arguments Rust may WRITE through this pointer, and the
+// writes land directly in the caller's `ByteBuffer` — there is no read-only
+// direct-buffer distinction at the JNA layer, so callers that pass a buffer
+// they expect to stay unmodified must not use a `&mut [u8]` function.
 //
 // Only `lower` is valid — zero-copy byte buffers only flow foreign -> Rust,
 // and only in argument position. `lift`, `read`, `write`, and
@@ -110,6 +118,7 @@ internal open class ForeignBytes : Structure() {
 //
 // The provided `ByteBuffer` MUST be direct — only direct buffers have a
 // stable native address that JNA can expose via `getDirectBufferPointer`.
+// Rust borrows [position, limit); position and limit are not changed.
 // The returned `ForeignBytes.ByValue` is only valid for the duration of
 // the FFI call; the Rust side treats it as a borrow.
 internal object FfiConverterByRefBytes : FfiConverter<java.nio.ByteBuffer, ForeignBytes.ByValue> {
@@ -120,7 +129,8 @@ internal object FfiConverterByRefBytes : FfiConverter<java.nio.ByteBuffer, Forei
         fb.len = remaining
         // Zero-length direct buffers: skip getDirectBufferPointer (platform-variable behavior)
         // and pass null. The Rust side treats (null, 0) as &[].
-        fb.data = if (remaining == 0) null else com.sun.jna.Native.getDirectBufferPointer(value)
+        // getDirectBufferPointer ignores position(), so offset the pointer by it.
+        fb.data = if (remaining == 0) null else com.sun.jna.Native.getDirectBufferPointer(value)?.share(value.position().toLong())
         return fb
     }
 
@@ -262,23 +272,71 @@ interface UniffiRustCallStatusErrorHandler<E> {
     fun lift(error_buf: RustBuffer.ByValue): E;
 }
 
+/**
+ * Reusable native memory for the `RustCallStatus` out-parameter of Kotlin -> Rust calls.
+ *
+ * Every FFI function that can fail takes a pointer to a `RustCallStatus`, which Rust writes to
+ * only when the call fails. Passing a `UniffiRustCallStatus` JNA `Structure` for it means
+ * allocating the Structure (and its nested `RustBuffer` and native `Memory`) on every call, and
+ * JNA copying it to and from native memory by reflection before and after the call. That costs
+ * far more than the call itself. Instead, FFI functions take the status as a plain `Pointer` to
+ * this buffer, and a `Structure` is only built when Rust reports an error.
+ *
+ * Rust expects the caller to have set the status to success before the call, and leaves it alone
+ * when the call succeeds. One buffer per thread is enough, even when a call re-enters Rust from a
+ * callback interface on the same thread, as long as whoever reads a failure also resets the
+ * buffer (`takeFailure`). The buffer is then all zeros at every moment except between Rust
+ * writing a failure and the caller reading it, so an inner call's failure can't become the
+ * result of the call it's nested in, and a successful call reads the zeros Rust left untouched.
+ *
+ * Thread safety: each thread has its own buffer (a `ThreadLocal`), and Rust only writes to the
+ * status during the call, on the calling thread, so a buffer is never shared between threads.
+ *
+ * @suppress
+ */
+internal object UniffiRustCallStatusBuffer {
+    private val size: Int = UniffiRustCallStatus().size()
+
+    // Not `ThreadLocal.withInitial`, which needs Android API level 26.
+    private val buffer = object : ThreadLocal<com.sun.jna.Memory>() {
+        override fun initialValue() = com.sun.jna.Memory(size.toLong()).also { it.clear() }
+    }
+
+    // get() is nullable on some platforms (Android) and not on others (JDK).
+    // `!!` ensures it works in both environments.
+    // `get()` never returns a null value since we implement `initialValue()`.
+    fun get(): Pointer = buffer.get()!!
+
+    /** Copy a failed call's status out for the error handlers and reset the buffer to success. */
+    fun takeFailure(buffer: Pointer): UniffiRustCallStatus {
+        val status = UniffiRustCallStatus()
+        status.pointer.write(0, buffer.getByteArray(0, size), 0, size)
+        status.read()
+        buffer.setByte(0, UNIFFI_CALL_SUCCESS)
+        return status
+    }
+}
+
 // Helpers for calling Rust
 // In practice we usually need to be synchronized to call this safely, so it doesn't
 // synchronize itself
 
 // Call a rust function that returns a Result<>.  Pass in the Error class companion that corresponds to the Err
-private inline fun <U, E: kotlin.Exception> uniffiRustCallWithError(errorHandler: UniffiRustCallStatusErrorHandler<E>, callback: (UniffiRustCallStatus) -> U): U {
-    var status = UniffiRustCallStatus()
+//
+// `callback` receives a pointer to the `RustCallStatus` to pass to the FFI function.
+private inline fun <U, E: kotlin.Exception> uniffiRustCallWithError(errorHandler: UniffiRustCallStatusErrorHandler<E>, callback: (Pointer) -> U): U {
+    val status = UniffiRustCallStatusBuffer.get()
     val return_value = callback(status)
-    uniffiCheckCallStatus(errorHandler, status)
+    // `code` is the first field, a single byte.
+    if (status.getByte(0) != UNIFFI_CALL_SUCCESS) {
+        uniffiHandleCallError(errorHandler, UniffiRustCallStatusBuffer.takeFailure(status))
+    }
     return return_value
 }
 
-// Check UniffiRustCallStatus and throw an error if the call wasn't successful
-private fun<E: kotlin.Exception> uniffiCheckCallStatus(errorHandler: UniffiRustCallStatusErrorHandler<E>, status: UniffiRustCallStatus) {
-    if (status.isSuccess()) {
-        return
-    } else if (status.isError()) {
+// Throw the exception for a failed call's UniffiRustCallStatus
+private fun<E: kotlin.Exception> uniffiHandleCallError(errorHandler: UniffiRustCallStatusErrorHandler<E>, status: UniffiRustCallStatus): Nothing {
+    if (status.isError()) {
         throw errorHandler.lift(status.error_buf)
     } else if (status.isPanic()) {
         // when the rust code sees a panic, it tries to construct a rustbuffer
@@ -290,7 +348,7 @@ private fun<E: kotlin.Exception> uniffiCheckCallStatus(errorHandler: UniffiRustC
             throw InternalException("Rust panic")
         }
     } else {
-        throw InternalException("Unknown rust call status: $status.code")
+        throw InternalException("Unknown rust call status: ${status.code}")
     }
 }
 
@@ -307,7 +365,7 @@ object UniffiNullRustCallStatusErrorHandler: UniffiRustCallStatusErrorHandler<In
 }
 
 // Call a rust function that returns a plain value
-private inline fun <U> uniffiRustCall(callback: (UniffiRustCallStatus) -> U): U {
+private inline fun <U> uniffiRustCall(callback: (Pointer) -> U): U {
     return uniffiRustCallWithError(UniffiNullRustCallStatusErrorHandler, callback)
 }
 
@@ -318,7 +376,7 @@ internal inline fun<T> uniffiTraitInterfaceCall(
 ) {
     try {
         writeReturn(makeCall())
-    } catch(e: kotlin.Exception) {
+    } catch(e: kotlin.Throwable) {
         val err = try { e.stackTraceToString() } catch(_: Throwable) { "" }
         callStatus.code = UNIFFI_CALL_UNEXPECTED_ERROR
         callStatus.error_buf = FfiConverterString.lower(err)
@@ -333,7 +391,7 @@ internal inline fun<T, reified E: Throwable> uniffiTraitInterfaceCallWithError(
 ) {
     try {
         writeReturn(makeCall())
-    } catch(e: kotlin.Exception) {
+    } catch(e: kotlin.Throwable) {
         if (e is E) {
             callStatus.code = UNIFFI_CALL_ERROR
             callStatus.error_buf = lowerError(e)
@@ -650,17 +708,71 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceAudioCallbackMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`pcmS16le`: RustBuffer.ByValue,`sampleRate`: Int,`channels`: Short,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceAudioCallbackMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`left`: Float,`right`: Float,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceAudioCallbackMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceAvc420DecoderMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`annexB`: RustBuffer.ByValue,`width`: Short,`height`: Short,`dstAddr`: Long,`dstLen`: Long,`uniffiOutReturn`: IntByReference,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceCameraCallbackMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceCameraCallbackMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`cameraId`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceCameraCallbackMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`cameraId`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceClipboardCallbackMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`text`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`overwrite`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`offset`: Long,`length`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod5 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`offset`: Long,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod6 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`size`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod7 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`isDir`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod8 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`fromPath`: RustBuffer.ByValue,`toPath`: RustBuffer.ByValue,`replaceIfExists`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceDriveCallbackMethod9 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFrameCallbackMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`x`: Short,`y`: Short,`w`: Short,`h`: Short,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceFrameCallbackMethod1 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`width`: Short,`height`: Short,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceMicrophoneCallbackMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`sampleRate`: Int,`channels`: Short,`framesPerPacket`: Int,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceMicrophoneCallbackMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfacePointerCallbackMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`width`: Short,`height`: Short,`hotspotX`: Short,`hotspotY`: Short,`rgba`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -686,6 +798,31 @@ internal interface UniffiCallbackInterfaceSessionCallbackMethod2 : com.sun.jna.C
 internal interface UniffiCallbackInterfaceSessionCallbackMethod3 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`sha256`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onAudioPcm", "onAudioVolume", "onAudioClose")
+internal open class UniffiVTableCallbackInterfaceAudioCallback(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onAudioPcm`: UniffiCallbackInterfaceAudioCallbackMethod0? = null,
+    @JvmField internal var `onAudioVolume`: UniffiCallbackInterfaceAudioCallbackMethod1? = null,
+    @JvmField internal var `onAudioClose`: UniffiCallbackInterfaceAudioCallbackMethod2? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onAudioPcm`: UniffiCallbackInterfaceAudioCallbackMethod0? = null,
+        `onAudioVolume`: UniffiCallbackInterfaceAudioCallbackMethod1? = null,
+        `onAudioClose`: UniffiCallbackInterfaceAudioCallbackMethod2? = null,
+    ): UniffiVTableCallbackInterfaceAudioCallback(`uniffiFree`,`uniffiClone`,`onAudioPcm`,`onAudioVolume`,`onAudioClose`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceAudioCallback) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onAudioPcm` = other.`onAudioPcm`
+        `onAudioVolume` = other.`onAudioVolume`
+        `onAudioClose` = other.`onAudioClose`
+    }
+
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "decodeInto")
 internal open class UniffiVTableCallbackInterfaceAvc420Decoder(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -702,6 +839,31 @@ internal open class UniffiVTableCallbackInterfaceAvc420Decoder(
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `decodeInto` = other.`decodeInto`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "listCameras", "startStream", "stopStream")
+internal open class UniffiVTableCallbackInterfaceCameraCallback(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `listCameras`: UniffiCallbackInterfaceCameraCallbackMethod0? = null,
+    @JvmField internal var `startStream`: UniffiCallbackInterfaceCameraCallbackMethod1? = null,
+    @JvmField internal var `stopStream`: UniffiCallbackInterfaceCameraCallbackMethod2? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `listCameras`: UniffiCallbackInterfaceCameraCallbackMethod0? = null,
+        `startStream`: UniffiCallbackInterfaceCameraCallbackMethod1? = null,
+        `stopStream`: UniffiCallbackInterfaceCameraCallbackMethod2? = null,
+    ): UniffiVTableCallbackInterfaceCameraCallback(`uniffiFree`,`uniffiClone`,`listCameras`,`startStream`,`stopStream`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceCameraCallback) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `listCameras` = other.`listCameras`
+        `startStream` = other.`startStream`
+        `stopStream` = other.`stopStream`
     }
 
 }
@@ -724,6 +886,52 @@ internal open class UniffiVTableCallbackInterfaceClipboardCallback(
     }
 
 }
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "stat", "listDir", "mkdir", "createFile", "readAt", "writeAt", "truncate", "deletePath", "renamePath", "closePath")
+internal open class UniffiVTableCallbackInterfaceDriveCallback(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `stat`: UniffiCallbackInterfaceDriveCallbackMethod0? = null,
+    @JvmField internal var `listDir`: UniffiCallbackInterfaceDriveCallbackMethod1? = null,
+    @JvmField internal var `mkdir`: UniffiCallbackInterfaceDriveCallbackMethod2? = null,
+    @JvmField internal var `createFile`: UniffiCallbackInterfaceDriveCallbackMethod3? = null,
+    @JvmField internal var `readAt`: UniffiCallbackInterfaceDriveCallbackMethod4? = null,
+    @JvmField internal var `writeAt`: UniffiCallbackInterfaceDriveCallbackMethod5? = null,
+    @JvmField internal var `truncate`: UniffiCallbackInterfaceDriveCallbackMethod6? = null,
+    @JvmField internal var `deletePath`: UniffiCallbackInterfaceDriveCallbackMethod7? = null,
+    @JvmField internal var `renamePath`: UniffiCallbackInterfaceDriveCallbackMethod8? = null,
+    @JvmField internal var `closePath`: UniffiCallbackInterfaceDriveCallbackMethod9? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `stat`: UniffiCallbackInterfaceDriveCallbackMethod0? = null,
+        `listDir`: UniffiCallbackInterfaceDriveCallbackMethod1? = null,
+        `mkdir`: UniffiCallbackInterfaceDriveCallbackMethod2? = null,
+        `createFile`: UniffiCallbackInterfaceDriveCallbackMethod3? = null,
+        `readAt`: UniffiCallbackInterfaceDriveCallbackMethod4? = null,
+        `writeAt`: UniffiCallbackInterfaceDriveCallbackMethod5? = null,
+        `truncate`: UniffiCallbackInterfaceDriveCallbackMethod6? = null,
+        `deletePath`: UniffiCallbackInterfaceDriveCallbackMethod7? = null,
+        `renamePath`: UniffiCallbackInterfaceDriveCallbackMethod8? = null,
+        `closePath`: UniffiCallbackInterfaceDriveCallbackMethod9? = null,
+    ): UniffiVTableCallbackInterfaceDriveCallback(`uniffiFree`,`uniffiClone`,`stat`,`listDir`,`mkdir`,`createFile`,`readAt`,`writeAt`,`truncate`,`deletePath`,`renamePath`,`closePath`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceDriveCallback) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `stat` = other.`stat`
+        `listDir` = other.`listDir`
+        `mkdir` = other.`mkdir`
+        `createFile` = other.`createFile`
+        `readAt` = other.`readAt`
+        `writeAt` = other.`writeAt`
+        `truncate` = other.`truncate`
+        `deletePath` = other.`deletePath`
+        `renamePath` = other.`renamePath`
+        `closePath` = other.`closePath`
+    }
+
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onFrameUpdate", "onResize")
 internal open class UniffiVTableCallbackInterfaceFrameCallback(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -743,6 +951,28 @@ internal open class UniffiVTableCallbackInterfaceFrameCallback(
         `uniffiClone` = other.`uniffiClone`
         `onFrameUpdate` = other.`onFrameUpdate`
         `onResize` = other.`onResize`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onMicOpen", "onMicClose")
+internal open class UniffiVTableCallbackInterfaceMicrophoneCallback(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onMicOpen`: UniffiCallbackInterfaceMicrophoneCallbackMethod0? = null,
+    @JvmField internal var `onMicClose`: UniffiCallbackInterfaceMicrophoneCallbackMethod1? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onMicOpen`: UniffiCallbackInterfaceMicrophoneCallbackMethod0? = null,
+        `onMicClose`: UniffiCallbackInterfaceMicrophoneCallbackMethod1? = null,
+    ): UniffiVTableCallbackInterfaceMicrophoneCallback(`uniffiFree`,`uniffiClone`,`onMicOpen`,`onMicClose`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceMicrophoneCallback) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onMicOpen` = other.`onMicOpen`
+        `onMicClose` = other.`onMicClose`
     }
 
 }
@@ -829,13 +1059,49 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_rdp_transport_checksum_func_benchmark_avc_boundary(
     ): Int
+    external fun uniffi_rdp_transport_checksum_method_audiocallback_on_audio_pcm(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_audiocallback_on_audio_volume(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_audiocallback_on_audio_close(
+    ): Int
     external fun uniffi_rdp_transport_checksum_method_avc420decoder_decode_into(
     ): Int
+    external fun uniffi_rdp_transport_checksum_method_cameracallback_list_cameras(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_cameracallback_start_stream(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_cameracallback_stop_stream(
+    ): Int
     external fun uniffi_rdp_transport_checksum_method_clipboardcallback_on_remote_clipboard(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_stat(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_list_dir(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_mkdir(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_create_file(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_read_at(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_write_at(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_truncate(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_delete_path(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_rename_path(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_drivecallback_close_path(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_framecallback_on_frame_update(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_framecallback_on_resize(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_microphonecallback_on_mic_open(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_microphonecallback_on_mic_close(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_bitmap(
     ): Int
@@ -859,13 +1125,23 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_get_framebuffer_region(
     ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_has_pending_camera_request(
+    ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_is_connected(
     ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_is_microphone_capturing(
+    ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_is_touch_ready(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_push_camera_sample(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_push_microphone_pcm(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_send_clipboard_text(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_send_key(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_send_location(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_send_mouse_button(
     ): Int
@@ -877,11 +1153,19 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_send_unicode_key(
     ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_set_audio_callback(
+    ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_set_avc_decoder(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_set_camera_callback(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_set_clipboard_callback(
     ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_set_drive_callback(
+    ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_set_frame_callback(
+    ): Int
+    external fun uniffi_rdp_transport_checksum_method_rdpclient_set_microphone_callback(
     ): Int
     external fun uniffi_rdp_transport_checksum_method_rdpclient_set_pointer_callback(
     ): Int
@@ -915,128 +1199,211 @@ internal object UniffiLib {
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "rdp_transport"))
+        uniffiEnsureInitialized()
+        uniffiCallbackInterfaceAudioCallback.register(this)
         uniffiCallbackInterfaceAvc420Decoder.register(this)
+        uniffiCallbackInterfaceCameraCallback.register(this)
         uniffiCallbackInterfaceClipboardCallback.register(this)
+        uniffiCallbackInterfaceDriveCallback.register(this)
         uniffiCallbackInterfaceFrameCallback.register(this)
+        uniffiCallbackInterfaceMicrophoneCallback.register(this)
         uniffiCallbackInterfacePointerCallback.register(this)
         uniffiCallbackInterfaceSessionCallback.register(this)
         
     }
 
     internal fun ensureInitialized() = Unit
-    external fun uniffi_rdp_transport_fn_clone_avc420decoder(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_clone_audiocallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_free_avc420decoder(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_free_audiocallback(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_init_callback_vtable_audiocallback(`vtable`: UniffiVTableCallbackInterfaceAudioCallback,
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_audiocallback_on_audio_pcm(`ptr`: Long,`pcmS16le`: RustBuffer.ByValue,`sampleRate`: Int,`channels`: Short,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_audiocallback_on_audio_volume(`ptr`: Long,`left`: Float,`right`: Float,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_audiocallback_on_audio_close(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_clone_avc420decoder(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_rdp_transport_fn_free_avc420decoder(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_rdp_transport_fn_init_callback_vtable_avc420decoder(`vtable`: UniffiVTableCallbackInterfaceAvc420Decoder,
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_avc420decoder_decode_into(`ptr`: Long,`annexB`: RustBuffer.ByValue,`width`: Short,`height`: Short,`dstAddr`: Long,`dstLen`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_avc420decoder_decode_into(`ptr`: Long,`annexB`: RustBuffer.ByValue,`width`: Short,`height`: Short,`dstAddr`: Long,`dstLen`: Long,uniffi_out_err: Pointer, 
     ): Int
-    external fun uniffi_rdp_transport_fn_clone_clipboardcallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_clone_cameracallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_free_clipboardcallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_free_cameracallback(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_init_callback_vtable_cameracallback(`vtable`: UniffiVTableCallbackInterfaceCameraCallback,
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_cameracallback_list_cameras(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_cameracallback_start_stream(`ptr`: Long,`cameraId`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_rdp_transport_fn_method_cameracallback_stop_stream(`ptr`: Long,`cameraId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_clone_clipboardcallback(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_rdp_transport_fn_free_clipboardcallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_rdp_transport_fn_init_callback_vtable_clipboardcallback(`vtable`: UniffiVTableCallbackInterfaceClipboardCallback,
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_clipboardcallback_on_remote_clipboard(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_clipboardcallback_on_remote_clipboard(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_clone_framecallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_clone_drivecallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_free_framecallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_free_drivecallback(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_init_callback_vtable_drivecallback(`vtable`: UniffiVTableCallbackInterfaceDriveCallback,
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_drivecallback_stat(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_list_dir(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_mkdir(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_create_file(`ptr`: Long,`path`: RustBuffer.ByValue,`overwrite`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_read_at(`ptr`: Long,`path`: RustBuffer.ByValue,`offset`: Long,`length`: Int,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_write_at(`ptr`: Long,`path`: RustBuffer.ByValue,`offset`: Long,`data`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_truncate(`ptr`: Long,`path`: RustBuffer.ByValue,`size`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_delete_path(`ptr`: Long,`path`: RustBuffer.ByValue,`isDir`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_rename_path(`ptr`: Long,`fromPath`: RustBuffer.ByValue,`toPath`: RustBuffer.ByValue,`replaceIfExists`: Byte,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_rdp_transport_fn_method_drivecallback_close_path(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_clone_framecallback(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_rdp_transport_fn_free_framecallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_rdp_transport_fn_init_callback_vtable_framecallback(`vtable`: UniffiVTableCallbackInterfaceFrameCallback,
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_framecallback_on_frame_update(`ptr`: Long,`x`: Short,`y`: Short,`w`: Short,`h`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_framecallback_on_frame_update(`ptr`: Long,`x`: Short,`y`: Short,`w`: Short,`h`: Short,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_framecallback_on_resize(`ptr`: Long,`width`: Short,`height`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_framecallback_on_resize(`ptr`: Long,`width`: Short,`height`: Short,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_clone_pointercallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_clone_microphonecallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_free_pointercallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_free_microphonecallback(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_init_callback_vtable_microphonecallback(`vtable`: UniffiVTableCallbackInterfaceMicrophoneCallback,
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_microphonecallback_on_mic_open(`ptr`: Long,`sampleRate`: Int,`channels`: Short,`framesPerPacket`: Int,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_rdp_transport_fn_method_microphonecallback_on_mic_close(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_clone_pointercallback(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_rdp_transport_fn_free_pointercallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_rdp_transport_fn_init_callback_vtable_pointercallback(`vtable`: UniffiVTableCallbackInterfacePointerCallback,
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_bitmap(`ptr`: Long,`width`: Short,`height`: Short,`hotspotX`: Short,`hotspotY`: Short,`rgba`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_bitmap(`ptr`: Long,`width`: Short,`height`: Short,`hotspotX`: Short,`hotspotY`: Short,`rgba`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_hidden(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_hidden(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_default(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_default(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_position(`ptr`: Long,`x`: Short,`y`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_pointercallback_on_pointer_position(`ptr`: Long,`x`: Short,`y`: Short,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_clone_rdpclient(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_clone_rdpclient(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_free_rdpclient(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_free_rdpclient(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_constructor_rdpclient_new(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_constructor_rdpclient_new(`config`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_method_rdpclient_bitmap_bridge_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_bitmap_bridge_id(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_method_rdpclient_cancel_touches(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_cancel_touches(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_connect(`ptr`: Long,`host`: RustBuffer.ByValue,`port`: Short,`socksProxy`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_connect(`ptr`: Long,`host`: RustBuffer.ByValue,`port`: Short,`socksProxy`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_disconnect(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_disconnect(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_get_dirty_rects(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_get_dirty_rects(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_rdp_transport_fn_method_rdpclient_get_framebuffer(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_get_framebuffer(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_rdp_transport_fn_method_rdpclient_get_framebuffer_region(`ptr`: Long,`x`: Short,`y`: Short,`w`: Short,`h`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_get_framebuffer_region(`ptr`: Long,`x`: Short,`y`: Short,`w`: Short,`h`: Short,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_rdp_transport_fn_method_rdpclient_is_connected(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_has_pending_camera_request(`ptr`: Long,`cameraId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
-    external fun uniffi_rdp_transport_fn_method_rdpclient_is_touch_ready(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_is_connected(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Byte
-    external fun uniffi_rdp_transport_fn_method_rdpclient_send_clipboard_text(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_is_microphone_capturing(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_rdp_transport_fn_method_rdpclient_is_touch_ready(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_rdp_transport_fn_method_rdpclient_push_camera_sample(`ptr`: Long,`cameraId`: RustBuffer.ByValue,`sample`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_rdp_transport_fn_method_rdpclient_push_microphone_pcm(`ptr`: Long,`pcmS16le`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Byte
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_clipboard_text(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_send_key(`ptr`: Long,`scancode`: Short,`pressed`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_key(`ptr`: Long,`scancode`: Short,`pressed`: Byte,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_send_mouse_button(`ptr`: Long,`button`: RustBuffer.ByValue,`pressed`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_location(`ptr`: Long,`latitude`: Double,`longitude`: Double,`altitudeMeters`: Int,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_send_mouse_move(`ptr`: Long,`x`: Short,`y`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_mouse_button(`ptr`: Long,`button`: RustBuffer.ByValue,`pressed`: Byte,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_send_mouse_wheel(`ptr`: Long,`vertical`: Byte,`delta`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_mouse_move(`ptr`: Long,`x`: Short,`y`: Short,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_send_touch_frame(`ptr`: Long,`points`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_mouse_wheel(`ptr`: Long,`vertical`: Byte,`delta`: Short,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_send_unicode_key(`ptr`: Long,`ch`: Int,`pressed`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_touch_frame(`ptr`: Long,`points`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_set_avc_decoder(`ptr`: Long,`cb`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_send_unicode_key(`ptr`: Long,`ch`: Int,`pressed`: Byte,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_set_clipboard_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_audio_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_set_frame_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_avc_decoder(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_set_pointer_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_camera_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_set_session_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_clipboard_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_rdpclient_take_perf_log(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_drive_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_frame_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_microphone_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_pointer_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_rdpclient_set_session_callback(`ptr`: Long,`cb`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_rdp_transport_fn_method_rdpclient_take_perf_log(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_rdp_transport_fn_clone_sessioncallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_clone_sessioncallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
-    external fun uniffi_rdp_transport_fn_free_sessioncallback(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_free_sessioncallback(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
     external fun uniffi_rdp_transport_fn_init_callback_vtable_sessioncallback(`vtable`: UniffiVTableCallbackInterfaceSessionCallback,
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_connected(`ptr`: Long,`width`: Short,`height`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_connected(`ptr`: Long,`width`: Short,`height`: Short,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_error(`ptr`: Long,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_error(`ptr`: Long,`message`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_disconnected(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_disconnected(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_server_cert(`ptr`: Long,`sha256`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_method_sessioncallback_on_server_cert(`ptr`: Long,`sha256`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_rdp_transport_fn_func_benchmark_avc_boundary(`decoder`: Long,`width`: Short,`height`: Short,`iterations`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_rdp_transport_fn_func_benchmark_avc_boundary(`decoder`: Long,`width`: Short,`height`: Short,`iterations`: Int,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun ffi_rdp_transport_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun ffi_rdp_transport_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun ffi_rdp_transport_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
-    external fun ffi_rdp_transport_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_rdp_transport_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1044,7 +1411,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_u8(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_u8(`handle`: Long,uniffi_out_err: Pointer, 
     ): Int
     external fun ffi_rdp_transport_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1052,7 +1419,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_i8(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_i8(`handle`: Long,uniffi_out_err: Pointer, 
     ): Byte
     external fun ffi_rdp_transport_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1060,7 +1427,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_u16(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_u16(`handle`: Long,uniffi_out_err: Pointer, 
     ): Int
     external fun ffi_rdp_transport_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1068,7 +1435,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_i16(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_i16(`handle`: Long,uniffi_out_err: Pointer, 
     ): Short
     external fun ffi_rdp_transport_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1076,7 +1443,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_u32(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_u32(`handle`: Long,uniffi_out_err: Pointer, 
     ): Int
     external fun ffi_rdp_transport_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1084,7 +1451,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_i32(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_i32(`handle`: Long,uniffi_out_err: Pointer, 
     ): Int
     external fun ffi_rdp_transport_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1092,7 +1459,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_u64(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_u64(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun ffi_rdp_transport_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1100,7 +1467,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_i64(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_i64(`handle`: Long,uniffi_out_err: Pointer, 
     ): Long
     external fun ffi_rdp_transport_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1108,7 +1475,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_f32(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_f32(`handle`: Long,uniffi_out_err: Pointer, 
     ): Float
     external fun ffi_rdp_transport_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1116,7 +1483,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_f64(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_f64(`handle`: Long,uniffi_out_err: Pointer, 
     ): Double
     external fun ffi_rdp_transport_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1124,7 +1491,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_rust_buffer(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_rdp_transport_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -1132,7 +1499,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_rdp_transport_rust_future_free_void(`handle`: Long,
     ): Unit
-    external fun ffi_rdp_transport_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    external fun ffi_rdp_transport_rust_future_complete_void(`handle`: Long,uniffi_out_err: Pointer, 
     ): Unit
 
         
@@ -1140,7 +1507,7 @@ internal object UniffiLib {
 
 private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
     // Get the bindings contract version from our ComponentInterface
-    val bindings_contract_version = 30
+    val bindings_contract_version = 33
     // Get the scaffolding contract version by calling the into the dylib
     val scaffolding_contract_version = lib.ffi_rdp_transport_uniffi_contract_version()
     if (bindings_contract_version != scaffolding_contract_version) {
@@ -1149,112 +1516,193 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_rdp_transport_checksum_func_benchmark_avc_boundary() and 0xFFFF) != 6278) {
+    if ((lib.uniffi_rdp_transport_checksum_func_benchmark_avc_boundary() and 0xFFFF) != 23000) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_avc420decoder_decode_into() and 0xFFFF) != 19396) {
+    if ((lib.uniffi_rdp_transport_checksum_method_audiocallback_on_audio_pcm() and 0xFFFF) != 11504) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_clipboardcallback_on_remote_clipboard() and 0xFFFF) != 26900) {
+    if ((lib.uniffi_rdp_transport_checksum_method_audiocallback_on_audio_volume() and 0xFFFF) != 3796) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_framecallback_on_frame_update() and 0xFFFF) != 22386) {
+    if ((lib.uniffi_rdp_transport_checksum_method_audiocallback_on_audio_close() and 0xFFFF) != 39900) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_framecallback_on_resize() and 0xFFFF) != 62021) {
+    if ((lib.uniffi_rdp_transport_checksum_method_avc420decoder_decode_into() and 0xFFFF) != 13002) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_bitmap() and 0xFFFF) != 28142) {
+    if ((lib.uniffi_rdp_transport_checksum_method_cameracallback_list_cameras() and 0xFFFF) != 1744) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_hidden() and 0xFFFF) != 41643) {
+    if ((lib.uniffi_rdp_transport_checksum_method_cameracallback_start_stream() and 0xFFFF) != 55258) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_default() and 0xFFFF) != 58241) {
+    if ((lib.uniffi_rdp_transport_checksum_method_cameracallback_stop_stream() and 0xFFFF) != 37414) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_position() and 0xFFFF) != 11369) {
+    if ((lib.uniffi_rdp_transport_checksum_method_clipboardcallback_on_remote_clipboard() and 0xFFFF) != 16956) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_bitmap_bridge_id() and 0xFFFF) != 60513) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_stat() and 0xFFFF) != 28353) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_cancel_touches() and 0xFFFF) != 52614) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_list_dir() and 0xFFFF) != 51687) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_connect() and 0xFFFF) != 62634) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_mkdir() and 0xFFFF) != 64832) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_disconnect() and 0xFFFF) != 17462) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_create_file() and 0xFFFF) != 60932) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_get_dirty_rects() and 0xFFFF) != 64020) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_read_at() and 0xFFFF) != 41175) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_get_framebuffer() and 0xFFFF) != 63545) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_write_at() and 0xFFFF) != 57470) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_get_framebuffer_region() and 0xFFFF) != 57500) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_truncate() and 0xFFFF) != 54688) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_is_connected() and 0xFFFF) != 48249) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_delete_path() and 0xFFFF) != 40680) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_is_touch_ready() and 0xFFFF) != 2489) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_rename_path() and 0xFFFF) != 41193) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_clipboard_text() and 0xFFFF) != 1301) {
+    if ((lib.uniffi_rdp_transport_checksum_method_drivecallback_close_path() and 0xFFFF) != 30142) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_key() and 0xFFFF) != 18692) {
+    if ((lib.uniffi_rdp_transport_checksum_method_framecallback_on_frame_update() and 0xFFFF) != 31169) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_mouse_button() and 0xFFFF) != 8391) {
+    if ((lib.uniffi_rdp_transport_checksum_method_framecallback_on_resize() and 0xFFFF) != 21218) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_mouse_move() and 0xFFFF) != 41946) {
+    if ((lib.uniffi_rdp_transport_checksum_method_microphonecallback_on_mic_open() and 0xFFFF) != 35690) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_mouse_wheel() and 0xFFFF) != 44938) {
+    if ((lib.uniffi_rdp_transport_checksum_method_microphonecallback_on_mic_close() and 0xFFFF) != 25432) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_touch_frame() and 0xFFFF) != 32695) {
+    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_bitmap() and 0xFFFF) != 56818) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_unicode_key() and 0xFFFF) != 63832) {
+    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_hidden() and 0xFFFF) != 50349) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_avc_decoder() and 0xFFFF) != 17028) {
+    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_default() and 0xFFFF) != 18473) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_clipboard_callback() and 0xFFFF) != 53381) {
+    if ((lib.uniffi_rdp_transport_checksum_method_pointercallback_on_pointer_position() and 0xFFFF) != 61853) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_frame_callback() and 0xFFFF) != 19537) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_bitmap_bridge_id() and 0xFFFF) != 46064) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_pointer_callback() and 0xFFFF) != 45574) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_cancel_touches() and 0xFFFF) != 38613) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_session_callback() and 0xFFFF) != 53109) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_connect() and 0xFFFF) != 58210) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_take_perf_log() and 0xFFFF) != 28309) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_disconnect() and 0xFFFF) != 5328) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_connected() and 0xFFFF) != 30846) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_get_dirty_rects() and 0xFFFF) != 49642) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_error() and 0xFFFF) != 13402) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_get_framebuffer() and 0xFFFF) != 40949) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_disconnected() and 0xFFFF) != 33844) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_get_framebuffer_region() and 0xFFFF) != 18152) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_server_cert() and 0xFFFF) != 36446) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_has_pending_camera_request() and 0xFFFF) != 29291) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_rdp_transport_checksum_constructor_rdpclient_new() and 0xFFFF) != 19675) {
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_is_connected() and 0xFFFF) != 16296) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_is_microphone_capturing() and 0xFFFF) != 46441) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_is_touch_ready() and 0xFFFF) != 60750) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_push_camera_sample() and 0xFFFF) != 46662) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_push_microphone_pcm() and 0xFFFF) != 15905) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_clipboard_text() and 0xFFFF) != 34553) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_key() and 0xFFFF) != 14767) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_location() and 0xFFFF) != 57386) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_mouse_button() and 0xFFFF) != 10640) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_mouse_move() and 0xFFFF) != 45274) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_mouse_wheel() and 0xFFFF) != 54223) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_touch_frame() and 0xFFFF) != 19077) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_send_unicode_key() and 0xFFFF) != 6180) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_audio_callback() and 0xFFFF) != 34472) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_avc_decoder() and 0xFFFF) != 30602) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_camera_callback() and 0xFFFF) != 62910) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_clipboard_callback() and 0xFFFF) != 4414) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_drive_callback() and 0xFFFF) != 59721) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_frame_callback() and 0xFFFF) != 3637) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_microphone_callback() and 0xFFFF) != 47088) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_pointer_callback() and 0xFFFF) != 1301) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_set_session_callback() and 0xFFFF) != 37267) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_rdpclient_take_perf_log() and 0xFFFF) != 149) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_connected() and 0xFFFF) != 25272) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_error() and 0xFFFF) != 63401) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_disconnected() and 0xFFFF) != 26713) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_method_sessioncallback_on_server_cert() and 0xFFFF) != 1769) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_rdp_transport_checksum_constructor_rdpclient_new() and 0xFFFF) != 35615) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1617,6 +2065,52 @@ public object FfiConverterLong: FfiConverter<Long, Long> {
 /**
  * @suppress
  */
+public object FfiConverterFloat: FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Float {
+        return buf.getFloat()
+    }
+
+    override fun lower(value: Float): Float {
+        return value
+    }
+
+    override fun allocationSize(value: Float) = 4UL
+
+    override fun write(value: Float, buf: ByteBuffer) {
+        buf.putFloat(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterDouble: FfiConverter<Double, Double> {
+    override fun lift(value: Double): Double {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Double {
+        return buf.getDouble()
+    }
+
+    override fun lower(value: Double): Double {
+        return value
+    }
+
+    override fun allocationSize(value: Double) = 8UL
+
+    override fun write(value: Double, buf: ByteBuffer) {
+        buf.putDouble(value)
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterBoolean: FfiConverter<Boolean, Byte> {
     override fun lift(value: Byte): Boolean {
         return value.toInt() != 0
@@ -1710,6 +2204,382 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
     override fun write(value: ByteArray, buf: ByteBuffer) {
         buf.putInt(value.size)
         buf.put(value)
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface AudioCallback {
+    
+    fun `onAudioPcm`(`pcmS16le`: kotlin.ByteArray, `sampleRate`: kotlin.UInt, `channels`: kotlin.UShort)
+    
+    fun `onAudioVolume`(`left`: kotlin.Float, `right`: kotlin.Float)
+    
+    fun `onAudioClose`()
+    
+    companion object
+}
+
+open class AudioCallbackImpl: Disposable, AutoCloseable, AudioCallback
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_rdp_transport_fn_free_audiocallback(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_rdp_transport_fn_clone_audiocallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    override fun `onAudioPcm`(`pcmS16le`: kotlin.ByteArray, `sampleRate`: kotlin.UInt, `channels`: kotlin.UShort)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_audiocallback_on_audio_pcm(
+        it,
+        
+        FfiConverterByteArray.lower(`pcmS16le`),
+        FfiConverterUInt.lower(`sampleRate`),
+        FfiConverterUShort.lower(`channels`),_status)
+}
+    }
+    
+    
+
+    override fun `onAudioVolume`(`left`: kotlin.Float, `right`: kotlin.Float)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_audiocallback_on_audio_volume(
+        it,
+        
+        FfiConverterFloat.lower(`left`),
+        FfiConverterFloat.lower(`right`),_status)
+}
+    }
+    
+    
+
+    override fun `onAudioClose`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_audiocallback_on_audio_close(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceAudioCallback {
+    internal object `onAudioPcm`: UniffiCallbackInterfaceAudioCallbackMethod0 {
+        override fun callback(`uniffiHandle`: Long,`pcmS16le`: RustBuffer.ByValue,`sampleRate`: Int,`channels`: Short,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeAudioCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onAudioPcm`(
+                    FfiConverterByteArray.lift(`pcmS16le`),
+                    FfiConverterUInt.lift(`sampleRate`),
+                    FfiConverterUShort.lift(`channels`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onAudioVolume`: UniffiCallbackInterfaceAudioCallbackMethod1 {
+        override fun callback(`uniffiHandle`: Long,`left`: Float,`right`: Float,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeAudioCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onAudioVolume`(
+                    FfiConverterFloat.lift(`left`),
+                    FfiConverterFloat.lift(`right`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onAudioClose`: UniffiCallbackInterfaceAudioCallbackMethod2 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeAudioCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onAudioClose`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeAudioCallback.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeAudioCallback.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceAudioCallback.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onAudioPcm`,
+        `onAudioVolume`,
+        `onAudioClose`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_rdp_transport_fn_init_callback_vtable_audiocallback(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAudioCallback: FfiConverter<AudioCallback, Long> {
+    internal val handleMap = UniffiHandleMap<AudioCallback>()
+
+    override fun lower(value: AudioCallback): Long {
+        if (value is AudioCallbackImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): AudioCallback {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return AudioCallbackImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): AudioCallback {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: AudioCallback) = 8UL
+
+    override fun write(value: AudioCallback, buf: ByteBuffer) {
+        buf.putLong(lower(value))
     }
 }
 
@@ -1967,7 +2837,12 @@ open class Avc420DecoderImpl: Disposable, AutoCloseable, Avc420Decoder
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_rdp_transport_fn_clone_avc420decoder(handle, status)
+            UniffiLib.uniffi_rdp_transport_fn_clone_avc420decoder(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
         }
     }
 
@@ -2211,6 +3086,380 @@ public object FfiConverterTypeAvc420Decoder: FfiConverter<Avc420Decoder, Long> {
 //
 
 
+public interface CameraCallback {
+    
+    fun `listCameras`(): List<RdpCameraDevice>
+    
+    fun `startStream`(`cameraId`: kotlin.String, `mode`: RdpCameraMode): kotlin.Boolean
+    
+    fun `stopStream`(`cameraId`: kotlin.String)
+    
+    companion object
+}
+
+open class CameraCallbackImpl: Disposable, AutoCloseable, CameraCallback
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_rdp_transport_fn_free_cameracallback(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_rdp_transport_fn_clone_cameracallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    override fun `listCameras`(): List<RdpCameraDevice> {
+            return FfiConverterSequenceTypeRdpCameraDevice.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_cameracallback_list_cameras(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `startStream`(`cameraId`: kotlin.String, `mode`: RdpCameraMode): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_cameracallback_start_stream(
+        it,
+        
+        FfiConverterString.lower(`cameraId`),
+        FfiConverterTypeRdpCameraMode.lower(`mode`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `stopStream`(`cameraId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_cameracallback_stop_stream(
+        it,
+        
+        FfiConverterString.lower(`cameraId`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceCameraCallback {
+    internal object `listCameras`: UniffiCallbackInterfaceCameraCallbackMethod0 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeCameraCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`listCameras`(
+                )
+            }
+            val writeReturn = { value: List<RdpCameraDevice> -> uniffiOutReturn.setValue(FfiConverterSequenceTypeRdpCameraDevice.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `startStream`: UniffiCallbackInterfaceCameraCallbackMethod1 {
+        override fun callback(`uniffiHandle`: Long,`cameraId`: RustBuffer.ByValue,`mode`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeCameraCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`startStream`(
+                    FfiConverterString.lift(`cameraId`),
+                    FfiConverterTypeRdpCameraMode.lift(`mode`),
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `stopStream`: UniffiCallbackInterfaceCameraCallbackMethod2 {
+        override fun callback(`uniffiHandle`: Long,`cameraId`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeCameraCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`stopStream`(
+                    FfiConverterString.lift(`cameraId`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeCameraCallback.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeCameraCallback.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceCameraCallback.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `listCameras`,
+        `startStream`,
+        `stopStream`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_rdp_transport_fn_init_callback_vtable_cameracallback(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCameraCallback: FfiConverter<CameraCallback, Long> {
+    internal val handleMap = UniffiHandleMap<CameraCallback>()
+
+    override fun lower(value: CameraCallback): Long {
+        if (value is CameraCallbackImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): CameraCallback {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return CameraCallbackImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): CameraCallback {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CameraCallback) = 8UL
+
+    override fun write(value: CameraCallback, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface ClipboardCallback {
     
     fun `onRemoteClipboard`(`text`: kotlin.String)
@@ -2315,7 +3564,12 @@ open class ClipboardCallbackImpl: Disposable, AutoCloseable, ClipboardCallback
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_rdp_transport_fn_clone_clipboardcallback(handle, status)
+            UniffiLib.uniffi_rdp_transport_fn_clone_clipboardcallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
         }
     }
 
@@ -2522,6 +3776,601 @@ public object FfiConverterTypeClipboardCallback: FfiConverter<ClipboardCallback,
 //
 
 
+public interface DriveCallback {
+    
+    fun `stat`(`path`: kotlin.String): RdpDriveEntry?
+    
+    fun `listDir`(`path`: kotlin.String): RdpDriveListResult
+    
+    fun `mkdir`(`path`: kotlin.String): RdpDriveStatus
+    
+    fun `createFile`(`path`: kotlin.String, `overwrite`: kotlin.Boolean): RdpDriveStatus
+    
+    fun `readAt`(`path`: kotlin.String, `offset`: kotlin.ULong, `length`: kotlin.UInt): RdpDriveReadResult
+    
+    fun `writeAt`(`path`: kotlin.String, `offset`: kotlin.ULong, `data`: kotlin.ByteArray): RdpDriveWriteResult
+    
+    fun `truncate`(`path`: kotlin.String, `size`: kotlin.ULong): RdpDriveStatus
+    
+    fun `deletePath`(`path`: kotlin.String, `isDir`: kotlin.Boolean): RdpDriveStatus
+    
+    fun `renamePath`(`fromPath`: kotlin.String, `toPath`: kotlin.String, `replaceIfExists`: kotlin.Boolean): RdpDriveStatus
+    
+    fun `closePath`(`path`: kotlin.String)
+    
+    companion object
+}
+
+open class DriveCallbackImpl: Disposable, AutoCloseable, DriveCallback
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_rdp_transport_fn_free_drivecallback(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_rdp_transport_fn_clone_drivecallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    override fun `stat`(`path`: kotlin.String): RdpDriveEntry? {
+            return FfiConverterOptionalTypeRdpDriveEntry.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_stat(
+        it,
+        
+        FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `listDir`(`path`: kotlin.String): RdpDriveListResult {
+            return FfiConverterTypeRdpDriveListResult.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_list_dir(
+        it,
+        
+        FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `mkdir`(`path`: kotlin.String): RdpDriveStatus {
+            return FfiConverterTypeRdpDriveStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_mkdir(
+        it,
+        
+        FfiConverterString.lower(`path`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `createFile`(`path`: kotlin.String, `overwrite`: kotlin.Boolean): RdpDriveStatus {
+            return FfiConverterTypeRdpDriveStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_create_file(
+        it,
+        
+        FfiConverterString.lower(`path`),
+        FfiConverterBoolean.lower(`overwrite`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `readAt`(`path`: kotlin.String, `offset`: kotlin.ULong, `length`: kotlin.UInt): RdpDriveReadResult {
+            return FfiConverterTypeRdpDriveReadResult.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_read_at(
+        it,
+        
+        FfiConverterString.lower(`path`),
+        FfiConverterULong.lower(`offset`),
+        FfiConverterUInt.lower(`length`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `writeAt`(`path`: kotlin.String, `offset`: kotlin.ULong, `data`: kotlin.ByteArray): RdpDriveWriteResult {
+            return FfiConverterTypeRdpDriveWriteResult.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_write_at(
+        it,
+        
+        FfiConverterString.lower(`path`),
+        FfiConverterULong.lower(`offset`),
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `truncate`(`path`: kotlin.String, `size`: kotlin.ULong): RdpDriveStatus {
+            return FfiConverterTypeRdpDriveStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_truncate(
+        it,
+        
+        FfiConverterString.lower(`path`),
+        FfiConverterULong.lower(`size`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `deletePath`(`path`: kotlin.String, `isDir`: kotlin.Boolean): RdpDriveStatus {
+            return FfiConverterTypeRdpDriveStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_delete_path(
+        it,
+        
+        FfiConverterString.lower(`path`),
+        FfiConverterBoolean.lower(`isDir`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `renamePath`(`fromPath`: kotlin.String, `toPath`: kotlin.String, `replaceIfExists`: kotlin.Boolean): RdpDriveStatus {
+            return FfiConverterTypeRdpDriveStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_rename_path(
+        it,
+        
+        FfiConverterString.lower(`fromPath`),
+        FfiConverterString.lower(`toPath`),
+        FfiConverterBoolean.lower(`replaceIfExists`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `closePath`(`path`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_drivecallback_close_path(
+        it,
+        
+        FfiConverterString.lower(`path`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceDriveCallback {
+    internal object `stat`: UniffiCallbackInterfaceDriveCallbackMethod0 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`stat`(
+                    FfiConverterString.lift(`path`),
+                )
+            }
+            val writeReturn = { value: RdpDriveEntry? -> uniffiOutReturn.setValue(FfiConverterOptionalTypeRdpDriveEntry.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `listDir`: UniffiCallbackInterfaceDriveCallbackMethod1 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`listDir`(
+                    FfiConverterString.lift(`path`),
+                )
+            }
+            val writeReturn = { value: RdpDriveListResult -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveListResult.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `mkdir`: UniffiCallbackInterfaceDriveCallbackMethod2 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`mkdir`(
+                    FfiConverterString.lift(`path`),
+                )
+            }
+            val writeReturn = { value: RdpDriveStatus -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveStatus.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `createFile`: UniffiCallbackInterfaceDriveCallbackMethod3 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`overwrite`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`createFile`(
+                    FfiConverterString.lift(`path`),
+                    FfiConverterBoolean.lift(`overwrite`),
+                )
+            }
+            val writeReturn = { value: RdpDriveStatus -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveStatus.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `readAt`: UniffiCallbackInterfaceDriveCallbackMethod4 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`offset`: Long,`length`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`readAt`(
+                    FfiConverterString.lift(`path`),
+                    FfiConverterULong.lift(`offset`),
+                    FfiConverterUInt.lift(`length`),
+                )
+            }
+            val writeReturn = { value: RdpDriveReadResult -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveReadResult.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `writeAt`: UniffiCallbackInterfaceDriveCallbackMethod5 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`offset`: Long,`data`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`writeAt`(
+                    FfiConverterString.lift(`path`),
+                    FfiConverterULong.lift(`offset`),
+                    FfiConverterByteArray.lift(`data`),
+                )
+            }
+            val writeReturn = { value: RdpDriveWriteResult -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveWriteResult.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `truncate`: UniffiCallbackInterfaceDriveCallbackMethod6 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`size`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`truncate`(
+                    FfiConverterString.lift(`path`),
+                    FfiConverterULong.lift(`size`),
+                )
+            }
+            val writeReturn = { value: RdpDriveStatus -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveStatus.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `deletePath`: UniffiCallbackInterfaceDriveCallbackMethod7 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`isDir`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`deletePath`(
+                    FfiConverterString.lift(`path`),
+                    FfiConverterBoolean.lift(`isDir`),
+                )
+            }
+            val writeReturn = { value: RdpDriveStatus -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveStatus.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `renamePath`: UniffiCallbackInterfaceDriveCallbackMethod8 {
+        override fun callback(`uniffiHandle`: Long,`fromPath`: RustBuffer.ByValue,`toPath`: RustBuffer.ByValue,`replaceIfExists`: Byte,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`renamePath`(
+                    FfiConverterString.lift(`fromPath`),
+                    FfiConverterString.lift(`toPath`),
+                    FfiConverterBoolean.lift(`replaceIfExists`),
+                )
+            }
+            val writeReturn = { value: RdpDriveStatus -> uniffiOutReturn.setValue(FfiConverterTypeRdpDriveStatus.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `closePath`: UniffiCallbackInterfaceDriveCallbackMethod9 {
+        override fun callback(`uniffiHandle`: Long,`path`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeDriveCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`closePath`(
+                    FfiConverterString.lift(`path`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeDriveCallback.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeDriveCallback.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceDriveCallback.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `stat`,
+        `listDir`,
+        `mkdir`,
+        `createFile`,
+        `readAt`,
+        `writeAt`,
+        `truncate`,
+        `deletePath`,
+        `renamePath`,
+        `closePath`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_rdp_transport_fn_init_callback_vtable_drivecallback(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDriveCallback: FfiConverter<DriveCallback, Long> {
+    internal val handleMap = UniffiHandleMap<DriveCallback>()
+
+    override fun lower(value: DriveCallback): Long {
+        if (value is DriveCallbackImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): DriveCallback {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return DriveCallbackImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): DriveCallback {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: DriveCallback) = 8UL
+
+    override fun write(value: DriveCallback, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface FrameCallback {
     
     fun `onFrameUpdate`(`x`: kotlin.UShort, `y`: kotlin.UShort, `w`: kotlin.UShort, `h`: kotlin.UShort)
@@ -2628,7 +4477,12 @@ open class FrameCallbackImpl: Disposable, AutoCloseable, FrameCallback
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_rdp_transport_fn_clone_framecallback(handle, status)
+            UniffiLib.uniffi_rdp_transport_fn_clone_framecallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
         }
     }
 
@@ -2869,6 +4723,353 @@ public object FfiConverterTypeFrameCallback: FfiConverter<FrameCallback, Long> {
 //
 
 
+public interface MicrophoneCallback {
+    
+    fun `onMicOpen`(`sampleRate`: kotlin.UInt, `channels`: kotlin.UShort, `framesPerPacket`: kotlin.UInt): kotlin.Boolean
+    
+    fun `onMicClose`()
+    
+    companion object
+}
+
+open class MicrophoneCallbackImpl: Disposable, AutoCloseable, MicrophoneCallback
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_rdp_transport_fn_free_microphonecallback(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_rdp_transport_fn_clone_microphonecallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    override fun `onMicOpen`(`sampleRate`: kotlin.UInt, `channels`: kotlin.UShort, `framesPerPacket`: kotlin.UInt): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_microphonecallback_on_mic_open(
+        it,
+        
+        FfiConverterUInt.lower(`sampleRate`),
+        FfiConverterUShort.lower(`channels`),
+        FfiConverterUInt.lower(`framesPerPacket`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `onMicClose`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_microphonecallback_on_mic_close(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceMicrophoneCallback {
+    internal object `onMicOpen`: UniffiCallbackInterfaceMicrophoneCallbackMethod0 {
+        override fun callback(`uniffiHandle`: Long,`sampleRate`: Int,`channels`: Short,`framesPerPacket`: Int,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeMicrophoneCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onMicOpen`(
+                    FfiConverterUInt.lift(`sampleRate`),
+                    FfiConverterUShort.lift(`channels`),
+                    FfiConverterUInt.lift(`framesPerPacket`),
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onMicClose`: UniffiCallbackInterfaceMicrophoneCallbackMethod1 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeMicrophoneCallback.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onMicClose`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeMicrophoneCallback.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeMicrophoneCallback.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceMicrophoneCallback.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onMicOpen`,
+        `onMicClose`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_rdp_transport_fn_init_callback_vtable_microphonecallback(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMicrophoneCallback: FfiConverter<MicrophoneCallback, Long> {
+    internal val handleMap = UniffiHandleMap<MicrophoneCallback>()
+
+    override fun lower(value: MicrophoneCallback): Long {
+        if (value is MicrophoneCallbackImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): MicrophoneCallback {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return MicrophoneCallbackImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): MicrophoneCallback {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: MicrophoneCallback) = 8UL
+
+    override fun write(value: MicrophoneCallback, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 /**
  * Server-side pointer (cursor) updates. RDP servers send the cursor shape and
  * position out-of-band rather than baking it into the framebuffer, so without
@@ -3007,7 +5208,12 @@ open class PointerCallbackImpl: Disposable, AutoCloseable, PointerCallback
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_rdp_transport_fn_clone_pointercallback(handle, status)
+            UniffiLib.uniffi_rdp_transport_fn_clone_pointercallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
         }
     }
 
@@ -3343,7 +5549,11 @@ public interface RdpClientInterface {
      */
     fun `getFramebufferRegion`(`x`: kotlin.UShort, `y`: kotlin.UShort, `w`: kotlin.UShort, `h`: kotlin.UShort): FrameData?
     
+    fun `hasPendingCameraRequest`(`cameraId`: kotlin.String): kotlin.Boolean
+    
     fun `isConnected`(): kotlin.Boolean
+    
+    fun `isMicrophoneCapturing`(): kotlin.Boolean
     
     /**
      * True once `Microsoft::Windows::RDS::Input` has negotiated SC_READY / CS_READY
@@ -3351,9 +5561,15 @@ public interface RdpClientInterface {
      */
     fun `isTouchReady`(): kotlin.Boolean
     
+    fun `pushCameraSample`(`cameraId`: kotlin.String, `sample`: kotlin.ByteArray): kotlin.Boolean
+    
+    fun `pushMicrophonePcm`(`pcmS16le`: kotlin.ByteArray): kotlin.Boolean
+    
     fun `sendClipboardText`(`text`: kotlin.String)
     
     fun `sendKey`(`scancode`: kotlin.UShort, `pressed`: kotlin.Boolean)
+    
+    fun `sendLocation`(`latitude`: kotlin.Double, `longitude`: kotlin.Double, `altitudeMeters`: kotlin.Int)
     
     fun `sendMouseButton`(`button`: MouseButton, `pressed`: kotlin.Boolean)
     
@@ -3373,6 +5589,8 @@ public interface RdpClientInterface {
     
     fun `sendUnicodeKey`(`ch`: kotlin.UInt, `pressed`: kotlin.Boolean)
     
+    fun `setAudioCallback`(`cb`: AudioCallback)
+    
     /**
      * #425: register the AVC420 (H.264) decoder used for EGFX tiles from
      * H.264-only servers (KRDP). Must be set before `connect` when
@@ -3380,9 +5598,15 @@ public interface RdpClientInterface {
      */
     fun `setAvcDecoder`(`cb`: Avc420Decoder)
     
+    fun `setCameraCallback`(`cb`: CameraCallback)
+    
     fun `setClipboardCallback`(`cb`: ClipboardCallback)
     
+    fun `setDriveCallback`(`cb`: DriveCallback)
+    
     fun `setFrameCallback`(`cb`: FrameCallback)
+    
+    fun `setMicrophoneCallback`(`cb`: MicrophoneCallback)
     
     fun `setPointerCallback`(`cb`: PointerCallback)
     
@@ -3506,7 +5730,12 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_rdp_transport_fn_clone_rdpclient(handle, status)
+            UniffiLib.uniffi_rdp_transport_fn_clone_rdpclient(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
         }
     }
 
@@ -3625,11 +5854,38 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
     }
     
 
+    override fun `hasPendingCameraRequest`(`cameraId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_has_pending_camera_request(
+        it,
+        
+        FfiConverterString.lower(`cameraId`),_status)
+}
+    }
+    )
+    }
+    
+
     override fun `isConnected`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_is_connected(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `isMicrophoneCapturing`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_is_microphone_capturing(
         it,
         _status)
 }
@@ -3649,6 +5905,35 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
     UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_is_touch_ready(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `pushCameraSample`(`cameraId`: kotlin.String, `sample`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_push_camera_sample(
+        it,
+        
+        FfiConverterString.lower(`cameraId`),
+        FfiConverterByteArray.lower(`sample`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `pushMicrophonePcm`(`pcmS16le`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_push_microphone_pcm(
+        it,
+        
+        FfiConverterByteArray.lower(`pcmS16le`),_status)
 }
     }
     )
@@ -3677,6 +5962,21 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
         
         FfiConverterUShort.lower(`scancode`),
         FfiConverterBoolean.lower(`pressed`),_status)
+}
+    }
+    
+    
+
+    override fun `sendLocation`(`latitude`: kotlin.Double, `longitude`: kotlin.Double, `altitudeMeters`: kotlin.Int)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_send_location(
+        it,
+        
+        FfiConverterDouble.lower(`latitude`),
+        FfiConverterDouble.lower(`longitude`),
+        FfiConverterInt.lower(`altitudeMeters`),_status)
 }
     }
     
@@ -3759,6 +6059,19 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
     
     
 
+    override fun `setAudioCallback`(`cb`: AudioCallback)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_set_audio_callback(
+        it,
+        
+        FfiConverterTypeAudioCallback.lower(`cb`),_status)
+}
+    }
+    
+    
+
     
     /**
      * #425: register the AVC420 (H.264) decoder used for EGFX tiles from
@@ -3777,6 +6090,19 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
     
     
 
+    override fun `setCameraCallback`(`cb`: CameraCallback)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_set_camera_callback(
+        it,
+        
+        FfiConverterTypeCameraCallback.lower(`cb`),_status)
+}
+    }
+    
+    
+
     override fun `setClipboardCallback`(`cb`: ClipboardCallback)
         = 
     callWithHandle {
@@ -3790,6 +6116,19 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
     
     
 
+    override fun `setDriveCallback`(`cb`: DriveCallback)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_set_drive_callback(
+        it,
+        
+        FfiConverterTypeDriveCallback.lower(`cb`),_status)
+}
+    }
+    
+    
+
     override fun `setFrameCallback`(`cb`: FrameCallback)
         = 
     callWithHandle {
@@ -3798,6 +6137,19 @@ open class RdpClient: Disposable, AutoCloseable, RdpClientInterface
         it,
         
         FfiConverterTypeFrameCallback.lower(`cb`),_status)
+}
+    }
+    
+    
+
+    override fun `setMicrophoneCallback`(`cb`: MicrophoneCallback)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_rdp_transport_fn_method_rdpclient_set_microphone_callback(
+        it,
+        
+        FfiConverterTypeMicrophoneCallback.lower(`cb`),_status)
 }
     }
     
@@ -4126,7 +6478,12 @@ open class SessionCallbackImpl: Disposable, AutoCloseable, SessionCallback
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_rdp_transport_fn_clone_sessioncallback(handle, status)
+            UniffiLib.uniffi_rdp_transport_fn_clone_sessioncallback(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
         }
     }
 
@@ -4456,6 +6813,97 @@ public object FfiConverterTypeFrameData: FfiConverterRustBuffer<FrameData> {
 
 
 
+data class RdpCameraDevice (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    var `modes`: List<RdpCameraMode>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpCameraDevice: FfiConverterRustBuffer<RdpCameraDevice> {
+    override fun read(buf: ByteBuffer): RdpCameraDevice {
+        return RdpCameraDevice(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeRdpCameraMode.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RdpCameraDevice) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterSequenceTypeRdpCameraMode.allocationSize(value.`modes`)
+    )
+
+    override fun write(value: RdpCameraDevice, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterSequenceTypeRdpCameraMode.write(value.`modes`, buf)
+    }
+}
+
+
+
+data class RdpCameraMode (
+    var `format`: RdpCameraFormat
+    , 
+    var `width`: kotlin.UInt
+    , 
+    var `height`: kotlin.UInt
+    , 
+    var `fps`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpCameraMode: FfiConverterRustBuffer<RdpCameraMode> {
+    override fun read(buf: ByteBuffer): RdpCameraMode {
+        return RdpCameraMode(
+            FfiConverterTypeRdpCameraFormat.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RdpCameraMode) = (
+            FfiConverterTypeRdpCameraFormat.allocationSize(value.`format`) +
+            FfiConverterUInt.allocationSize(value.`width`) +
+            FfiConverterUInt.allocationSize(value.`height`) +
+            FfiConverterUInt.allocationSize(value.`fps`)
+    )
+
+    override fun write(value: RdpCameraMode, buf: ByteBuffer) {
+            FfiConverterTypeRdpCameraFormat.write(value.`format`, buf)
+            FfiConverterUInt.write(value.`width`, buf)
+            FfiConverterUInt.write(value.`height`, buf)
+            FfiConverterUInt.write(value.`fps`, buf)
+    }
+}
+
+
+
 data class RdpConfig (
     var `username`: kotlin.String
     , 
@@ -4515,6 +6963,68 @@ data class RdpConfig (
      * the previous behaviour (0x0409, US English).
      */
     var `keyboardLayout`: kotlin.UInt
+    , 
+    /**
+     * #890: negotiate the `cliprdr` static virtual channel (MS-RDPECLIP) for
+     * two-way text clipboard sync. Defaults to true so callers that omit the
+     * field preserve existing behaviour until per-profile toggles land.
+     */
+    var `enableClipboard`: kotlin.Boolean = true 
+    , 
+    /**
+     * #890: remote audio routing (`PlayOnDevice` via `RDPSND` /
+     * `AUDIO_PLAYBACK_DVC`, `PlayOnServer` via `INFO_REMOTECONSOLEAUDIO`, or
+     * `Disabled` via `INFO_NOAUDIOPLAYBACK`).
+     */
+    var `audioMode`: RdpAudioMode
+    , 
+    /**
+     * #890: optional share name for SAF folder redirection (`MS-RDPEFS` over
+     * static `rdpdr` channel). `None` keeps drive redirection disabled unless
+     * explicitly configured on the connection profile.
+     */
+    var `sharedFolderName`: kotlin.String? = null 
+    , 
+    /**
+     * #890: negotiate the `Microsoft::Windows::RDS::Location` dynamic channel
+     * (`MS-RDPEL`) for forwarding device location fixes. Off by default.
+     */
+    var `enableLocation`: kotlin.Boolean = false 
+    , 
+    /**
+     * #890: negotiate `RDCamera_Device_Enumerator` (`MS-RDPECAM`) for
+     * redirecting device cameras to the remote session. Off by default.
+     */
+    var `enableCamera`: kotlin.Boolean = false 
+    , 
+    /**
+     * #890: negotiate `AUDIO_INPUT` (`MS-RDPEAI`) for redirecting device
+     * microphone audio to the remote session. Off by default.
+     */
+    var `enableMicrophone`: kotlin.Boolean = false 
+    , 
+    /**
+     * #920: enable Kerberos authentication inside CredSSP / NLA (SPNEGO).
+     * Requires `enable_credssp = true` and a hostname/FQDN target (not a bare
+     * IP) so the `TERMSRV/<hostname>` SPN can be built. Off by default.
+     */
+    var `useKerberos`: kotlin.Boolean = false 
+    , 
+    /**
+     * #920: KDC endpoint for Kerberos authentication, e.g. `tcp://dc01.corp.local:88`
+     * or `dc01.corp.local`. On Android, Kotlin resolves `_kerberos._tcp.<realm>`
+     * via DNS SRV when the profile leaves this blank and passes the resolved
+     * `tcp://host:port` here.
+     */
+    var `kdcUrl`: kotlin.String? = null 
+    , 
+    /**
+     * #920: logical target server hostname used for the Kerberos SPN
+     * (`TERMSRV/<server_name>`) independently of the TCP socket host (which is
+     * `127.0.0.1` when tunnelled over SSH `-L`). Defaults to the socket host
+     * when `None` or blank.
+     */
+    var `serverName`: kotlin.String? = null 
     
 ){
     
@@ -4542,6 +7052,15 @@ public object FfiConverterTypeRdpConfig: FfiConverterRustBuffer<RdpConfig> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeRdpAudioMode.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -4556,7 +7075,16 @@ public object FfiConverterTypeRdpConfig: FfiConverterRustBuffer<RdpConfig> {
             FfiConverterOptionalString.allocationSize(value.`pinnedCertSha256`) +
             FfiConverterBoolean.allocationSize(value.`progressiveUpgrade`) +
             FfiConverterBoolean.allocationSize(value.`avcEnabled`) +
-            FfiConverterUInt.allocationSize(value.`keyboardLayout`)
+            FfiConverterUInt.allocationSize(value.`keyboardLayout`) +
+            FfiConverterBoolean.allocationSize(value.`enableClipboard`) +
+            FfiConverterTypeRdpAudioMode.allocationSize(value.`audioMode`) +
+            FfiConverterOptionalString.allocationSize(value.`sharedFolderName`) +
+            FfiConverterBoolean.allocationSize(value.`enableLocation`) +
+            FfiConverterBoolean.allocationSize(value.`enableCamera`) +
+            FfiConverterBoolean.allocationSize(value.`enableMicrophone`) +
+            FfiConverterBoolean.allocationSize(value.`useKerberos`) +
+            FfiConverterOptionalString.allocationSize(value.`kdcUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`serverName`)
     )
 
     override fun write(value: RdpConfig, buf: ByteBuffer) {
@@ -4571,6 +7099,182 @@ public object FfiConverterTypeRdpConfig: FfiConverterRustBuffer<RdpConfig> {
             FfiConverterBoolean.write(value.`progressiveUpgrade`, buf)
             FfiConverterBoolean.write(value.`avcEnabled`, buf)
             FfiConverterUInt.write(value.`keyboardLayout`, buf)
+            FfiConverterBoolean.write(value.`enableClipboard`, buf)
+            FfiConverterTypeRdpAudioMode.write(value.`audioMode`, buf)
+            FfiConverterOptionalString.write(value.`sharedFolderName`, buf)
+            FfiConverterBoolean.write(value.`enableLocation`, buf)
+            FfiConverterBoolean.write(value.`enableCamera`, buf)
+            FfiConverterBoolean.write(value.`enableMicrophone`, buf)
+            FfiConverterBoolean.write(value.`useKerberos`, buf)
+            FfiConverterOptionalString.write(value.`kdcUrl`, buf)
+            FfiConverterOptionalString.write(value.`serverName`, buf)
+    }
+}
+
+
+
+data class RdpDriveEntry (
+    var `name`: kotlin.String
+    , 
+    var `isDir`: kotlin.Boolean
+    , 
+    var `size`: kotlin.ULong
+    , 
+    var `modifiedMs`: kotlin.Long
+    , 
+    var `readOnly`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpDriveEntry: FfiConverterRustBuffer<RdpDriveEntry> {
+    override fun read(buf: ByteBuffer): RdpDriveEntry {
+        return RdpDriveEntry(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RdpDriveEntry) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`isDir`) +
+            FfiConverterULong.allocationSize(value.`size`) +
+            FfiConverterLong.allocationSize(value.`modifiedMs`) +
+            FfiConverterBoolean.allocationSize(value.`readOnly`)
+    )
+
+    override fun write(value: RdpDriveEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`isDir`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+            FfiConverterLong.write(value.`modifiedMs`, buf)
+            FfiConverterBoolean.write(value.`readOnly`, buf)
+    }
+}
+
+
+
+data class RdpDriveListResult (
+    var `status`: RdpDriveStatus
+    , 
+    var `entries`: List<RdpDriveEntry>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpDriveListResult: FfiConverterRustBuffer<RdpDriveListResult> {
+    override fun read(buf: ByteBuffer): RdpDriveListResult {
+        return RdpDriveListResult(
+            FfiConverterTypeRdpDriveStatus.read(buf),
+            FfiConverterSequenceTypeRdpDriveEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RdpDriveListResult) = (
+            FfiConverterTypeRdpDriveStatus.allocationSize(value.`status`) +
+            FfiConverterSequenceTypeRdpDriveEntry.allocationSize(value.`entries`)
+    )
+
+    override fun write(value: RdpDriveListResult, buf: ByteBuffer) {
+            FfiConverterTypeRdpDriveStatus.write(value.`status`, buf)
+            FfiConverterSequenceTypeRdpDriveEntry.write(value.`entries`, buf)
+    }
+}
+
+
+
+data class RdpDriveReadResult (
+    var `status`: RdpDriveStatus
+    , 
+    var `data`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpDriveReadResult: FfiConverterRustBuffer<RdpDriveReadResult> {
+    override fun read(buf: ByteBuffer): RdpDriveReadResult {
+        return RdpDriveReadResult(
+            FfiConverterTypeRdpDriveStatus.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RdpDriveReadResult) = (
+            FfiConverterTypeRdpDriveStatus.allocationSize(value.`status`) +
+            FfiConverterByteArray.allocationSize(value.`data`)
+    )
+
+    override fun write(value: RdpDriveReadResult, buf: ByteBuffer) {
+            FfiConverterTypeRdpDriveStatus.write(value.`status`, buf)
+            FfiConverterByteArray.write(value.`data`, buf)
+    }
+}
+
+
+
+data class RdpDriveWriteResult (
+    var `status`: RdpDriveStatus
+    , 
+    var `written`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpDriveWriteResult: FfiConverterRustBuffer<RdpDriveWriteResult> {
+    override fun read(buf: ByteBuffer): RdpDriveWriteResult {
+        return RdpDriveWriteResult(
+            FfiConverterTypeRdpDriveStatus.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RdpDriveWriteResult) = (
+            FfiConverterTypeRdpDriveStatus.allocationSize(value.`status`) +
+            FfiConverterUInt.allocationSize(value.`written`)
+    )
+
+    override fun write(value: RdpDriveWriteResult, buf: ByteBuffer) {
+            FfiConverterTypeRdpDriveStatus.write(value.`status`, buf)
+            FfiConverterUInt.write(value.`written`, buf)
     }
 }
 
@@ -4754,6 +7458,119 @@ public object FfiConverterTypeMouseButton: FfiConverterRustBuffer<MouseButton> {
     override fun allocationSize(value: MouseButton) = 4UL
 
     override fun write(value: MouseButton, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class RdpAudioMode {
+    
+    PLAY_ON_DEVICE,
+    PLAY_ON_SERVER,
+    DISABLED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpAudioMode: FfiConverterRustBuffer<RdpAudioMode> {
+    override fun read(buf: ByteBuffer) = try {
+        RdpAudioMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RdpAudioMode) = 4UL
+
+    override fun write(value: RdpAudioMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class RdpCameraFormat {
+    
+    MJPG,
+    NV12;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpCameraFormat: FfiConverterRustBuffer<RdpCameraFormat> {
+    override fun read(buf: ByteBuffer) = try {
+        RdpCameraFormat.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RdpCameraFormat) = 4UL
+
+    override fun write(value: RdpCameraFormat, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class RdpDriveStatus {
+    
+    OK,
+    NOT_FOUND,
+    PATH_NOT_FOUND,
+    ALREADY_EXISTS,
+    NOT_A_DIRECTORY,
+    IS_A_DIRECTORY,
+    DIRECTORY_NOT_EMPTY,
+    ACCESS_DENIED,
+    WRITE_PROTECTED,
+    DISK_FULL,
+    INVALID_NAME,
+    IO_ERROR;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRdpDriveStatus: FfiConverterRustBuffer<RdpDriveStatus> {
+    override fun read(buf: ByteBuffer) = try {
+        RdpDriveStatus.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RdpDriveStatus) = 4UL
+
+    override fun write(value: RdpDriveStatus, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -5032,6 +7849,38 @@ public object FfiConverterOptionalTypeFrameData: FfiConverterRustBuffer<FrameDat
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeRdpDriveEntry: FfiConverterRustBuffer<RdpDriveEntry?> {
+    override fun read(buf: ByteBuffer): RdpDriveEntry? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeRdpDriveEntry.read(buf)
+    }
+
+    override fun allocationSize(value: RdpDriveEntry?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeRdpDriveEntry.allocationSize(value)
+        }
+    }
+
+    override fun write(value: RdpDriveEntry?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeRdpDriveEntry.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSocksProxyConfig: FfiConverterRustBuffer<SocksProxyConfig?> {
     override fun read(buf: ByteBuffer): SocksProxyConfig? {
         if (buf.get().toInt() == 0) {
@@ -5082,6 +7931,90 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRdpCameraDevice: FfiConverterRustBuffer<List<RdpCameraDevice>> {
+    override fun read(buf: ByteBuffer): List<RdpCameraDevice> {
+        val len = buf.getInt()
+        return List<RdpCameraDevice>(len) {
+            FfiConverterTypeRdpCameraDevice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RdpCameraDevice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRdpCameraDevice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RdpCameraDevice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRdpCameraDevice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRdpCameraMode: FfiConverterRustBuffer<List<RdpCameraMode>> {
+    override fun read(buf: ByteBuffer): List<RdpCameraMode> {
+        val len = buf.getInt()
+        return List<RdpCameraMode>(len) {
+            FfiConverterTypeRdpCameraMode.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RdpCameraMode>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRdpCameraMode.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RdpCameraMode>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRdpCameraMode.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRdpDriveEntry: FfiConverterRustBuffer<List<RdpDriveEntry>> {
+    override fun read(buf: ByteBuffer): List<RdpDriveEntry> {
+        val len = buf.getInt()
+        return List<RdpDriveEntry>(len) {
+            FfiConverterTypeRdpDriveEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RdpDriveEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRdpDriveEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RdpDriveEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRdpDriveEntry.write(it, buf)
         }
     }
 }

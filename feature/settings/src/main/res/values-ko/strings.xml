@@ -54,6 +54,13 @@
 
     <!-- Terminal section -->
     <string name="settings_session_persistence_title">세션 지속성</string>
+    <string name="settings_default_address_family_title">기본 주소 패밀리</string>
+    <string name="settings_default_address_family_subtitle">새 SSH 연결용</string>
+    <string name="settings_address_family_auto">자동</string>
+    <string name="settings_address_family_ipv4_only">IPv4 전용</string>
+    <string name="settings_address_family_ipv6_only">IPv6 전용</string>
+    <string name="settings_address_family_ipv6_preferred">IPv6 우선</string>
+    <string name="settings_address_family_ipv4_preferred">IPv4 우선</string>
     <string name="settings_session_persistence_none">없음</string>
     <string name="settings_font_size_title">터미널 글꼴 크기</string>
     <string name="settings_font_size_subtitle">%1$dsp</string>
@@ -274,6 +281,8 @@
     <string name="settings_toolbar_key_scale">키 크기 배율: %1$d%%</string>
     <string name="settings_toolbar_uniform_grid">균일한 키 그리드</string>
     <string name="settings_toolbar_uniform_grid_desc">Termux처럼 모든 키가 같은 너비의 칸을 차지하며 긴 라벨은 줄바꿈됩니다. 가로 스크롤 없음.</string>
+    <string name="settings_toolbar_haptic_feedback">햅틱 피드백</string>
+    <string name="settings_toolbar_haptic_feedback_desc">도구 모음 키를 탭할 때 미세하게 진동합니다. 시스템 햅틱 설정을 따릅니다.</string>
     <string name="settings_terminal_font_title">터미널 글꼴</string>
     <string name="settings_terminal_font_default_label">Hack Nerd Font Mono (기본값)</string>
     <string name="settings_terminal_font_custom_fmt">사용자 지정: %1$s</string>
@@ -296,7 +305,7 @@
     <string name="settings_keyboard_mode_subtitle_custom">Custom — 사용자 선택 EditorInfo 플래그</string>
     <string name="settings_keyboard_mode_subtitle_secure">Secure — 기본값, 자동 교정 억제</string>
     <string name="settings_keyboard_mode_secure_label">Secure (기본값)</string>
-    <string name="settings_keyboard_mode_secure_desc">개인정보 플래그가 설정된 실제 소프트웨어 키보드: Gboard 마이크, 자동 교정, 스와이프 입력, 쓰기 보조가 억제됩니다. 비밀번호 입력에 적합하며 블루투스 키보드에서도 작동합니다.</string>
+    <string name="settings_keyboard_mode_secure_desc">개인정보 플래그가 설정된 실제 소프트웨어 키보드: Gboard 마이크, 자동 교정, 스와이프 입력, 쓰기 보조가 억제됩니다. 비밀번호 입력에 적합하며 블루투스 키보드에서도 작동합니다. 이 모드에서는 중국어/일본어/한국어 조합 입력이 비활성화됩니다. CJK 입력에는 도구 모음의 中(조합) 토글 또는 표준 모드를 사용하세요.</string>
     <string name="settings_keyboard_mode_standard_label">Standard</string>
     <string name="settings_keyboard_mode_standard_desc">전체 Gboard 기능 — 음성 입력, 스와이프 입력, 자동 교정, 단어 예측. Secure 모드에서 키보드가 작동하지 않거나 자동 교정이 필요할 때 선택하세요.</string>
     <string name="settings_keyboard_mode_raw_label">Raw — 블루투스/USB 전용</string>
@@ -308,6 +317,8 @@
     <string name="settings_ctrl_shift_v_subtitle">하드웨어 키보드 Ctrl+Shift+V로 Android 클립보드에서 붙여넣습니다. 끄면 키가 원격 셸로 전달됩니다.</string>
     <string name="settings_auto_show_keyboard_title">터미널 열 때 키보드 표시</string>
     <string name="settings_auto_show_keyboard_subtitle">터미널 세션을 열거나 전환하면 소프트웨어 키보드가 자동으로 올라옵니다. 읽기 전용 세션에서는 내려두세요. 도구모음의 키보드 키와 더블 탭으로 언제든 올릴 수 있습니다</string>
+    <string name="settings_default_compose_mode_title">기본 CJK 조합 모드</string>
+    <string name="settings_default_compose_mode_subtitle">매 세션마다 中을 토글하지 않고 중국어/일본어/한국어 입력이 작동하도록 새 터미널 세션을 조합(中) 모드로 시작합니다. 도구 모음의 中 키로 세션별로 끌 수 있습니다</string>
 
     <!-- Navigation Tabs dialog -->
 
@@ -343,9 +354,9 @@
     <string name="settings_reverse_tunnel_subtitle_set">\"%1$s\"로 터널링됨 — WiFi 변경 및 앱 재시작 후에도 유지됩니다</string>
     <string name="settings_reverse_tunnel_subtitle_unset">설정되지 않음 — 엔드포인트가 기기에서만 접근 가능합니다</string>
     <string name="settings_reverse_tunnel_none">없음 (기기 전용)</string>
-    <string name="settings_mcp_wireguard_title">WireGuard 터널에 노출</string>
-    <string name="settings_mcp_wireguard_subtitle_on">활성화됨 — 활성 WireGuard 터널의 &lt;wg-ip&gt;:8730에서도 접근 가능</string>
-    <string name="settings_mcp_wireguard_subtitle_off">비활성화됨 — 켜면 활성 WireGuard 터널을 통해 엔드포인트에 접근할 수 있습니다</string>
+    <string name="settings_mcp_wireguard_title">Haven 터널에 노출</string>
+    <string name="settings_mcp_wireguard_subtitle_on">활성화됨 — 선택한 WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN 또는 AnyConnect 터널에서 접근 가능</string>
+    <string name="settings_mcp_wireguard_subtitle_off">비활성화됨 — 켜면 Haven 사용자 공간 터널로 MCP를 제공합니다</string>
     <string name="settings_mcp_lan_title">Wi-Fi/LAN에 노출</string>
     <string name="settings_mcp_lan_subtitle_on">활성화됨 — 로컬 네트워크의 &lt;device-lan-ip&gt;:8730에서도 접근 가능</string>
     <string name="settings_mcp_lan_subtitle_off">비활성화됨 — 켜면 같은 Wi-Fi/LAN의 기기에서 직접 접근할 수 있습니다</string>
@@ -504,6 +515,11 @@
     </plurals>
     <string name="settings_hide_nav_bar_in_terminal_title">터미널에서 앱 탭 바 숨기기</string>
     <string name="settings_hide_nav_bar_in_terminal_subtitle">터미널 화면에서 Haven의 하단 탭 바를 숨깁니다. Android 상태 표시줄과 내비게이션 바는 계속 표시됩니다.</string>
+    <string name="settings_shortcut_toolbar_title">바로가기 도구 모음</string>
+    <string name="settings_shortcut_toolbar_subtitle">터미널 아래의 추가 키 행입니다. 자동은 물리 키보드가 연결되어 있는 동안 숨깁니다.</string>
+    <string name="settings_shortcut_toolbar_show">항상 표시</string>
+    <string name="settings_shortcut_toolbar_auto">자동</string>
+    <string name="settings_shortcut_toolbar_hide">항상 숨기기</string>
     <string name="settings_credential_keystore_broken_title">자격 증명 저장소를 사용할 수 없음</string>
     <string name="settings_credential_keystore_broken_subtitle">이 기기의 키스토어가 Haven의 자격 증명 키를 잃었습니다. 저장된 비밀번호를 읽을 수 없고 새로 저장할 수도 없습니다. 복구하려면 탭하세요.</string>
     <string name="settings_credential_reset_title">자격 증명 저장소를 복구할까요?</string>
@@ -563,6 +579,8 @@ Haven에 이미 저장된 모든 개인 키는 다시 가져오거나 생성해�
     <string name="settings_sudo_prompt_detection_subtitle">[sudo] 및 doas 프롬프트에서 생체인증 자동 입력을 제안합니다. 비밀번호는 이 기기의 Android Keystore에 암호화되어 보관되며, 사용할 때마다 생체인증 잠금 해제가 필요하고 AI/MCP 도구에 절대 노출되지 않습니다.</string>
     <string name="settings_root_files_title">Root (/) 파일 브라우저</string>
     <string name="settings_root_files_subtitle">파일 화면에 열었을 때만 su를 요청하는 Root (/) 탭을 표시합니다. 기본적으로 꺼져 있으며 MCP 도구와 격리됩니다.</string>
+    <string name="settings_root_shell_init_mnt_ns_title">루트 셸: init 마운트 네임스페이스 사용</string>
+    <string name="settings_root_shell_init_mnt_ns_subtitle">루트 Android Shell 세션에서 nsenter -t 1 -m으로 Android init(PID 1) 마운트 네임스페이스에 진입합니다. 기본적으로 꺼져 있으며 사용할 수 없거나 거부되면 현재 네임스페이스로 계속합니다.</string>
 
     <!-- Offline user guide (#833) -->
     <string name="settings_user_guide_title">사용 설명서</string>
@@ -598,4 +616,48 @@ Haven에 이미 저장된 모든 개인 키는 다시 가져오거나 생성해�
     <string name="settings_mcp_https_p12_imported_toast">사용자 지정 HTTPS 인증서를 가져왔습니다</string>
     <string name="settings_mcp_https_p12_import_failed_toast">PKCS#12 번들을 가져오지 못했습니다: %1$s</string>
     <string name="settings_mcp_https_p12_cleared_toast">자동 생성 루트 CA로 되돌렸습니다</string>
+    <string name="settings_update_view_changelog_subtitle">탭하여 릴리스 노트를 읽거나 릴리스 페이지 열기</string>
+    <string name="settings_update_changelog_dialog_title">%1$s의 새로운 기능</string>
+    <string name="settings_update_changelog_empty">이 빌드에는 릴리스 노트가 포함되지 않았습니다.</string>
+    <string name="settings_update_open_github_release">릴리스 페이지 열기</string>
+    <string name="settings_update_fdroid_subtitle">F-Droid에서 설치됨 — 탭하여 F-Droid에서 Haven 열기</string>
+    <string name="settings_about_rolling_release">Haven은 수정 사항이 반영되는 대로 롤링 릴리스를 배포합니다. 업데이트 전에 릴리스 노트를 확인하세요.</string>
+    <string name="settings_update_download_install">다운로드 및 설치</string>
+    <string name="settings_update_downloading_pct">다운로드 및 검증 중… %1$d%%</string>
+    <string name="settings_update_downloading">다운로드 및 검증 중…</string>
+    <string name="settings_update_installed_shizuku">Shizuku를 통해 업데이트를 설치했습니다. 완료하려면 Haven을 다시 시작하세요.</string>
+    <string name="settings_update_installer_opened">검증된 APK를 시스템 설치 프로그램으로 전달했습니다.</string>
+    <string name="settings_update_install_failed">업데이트 실패: %1$s</string>
+    <string name="settings_mcp_tunnel_url_title">터널 MCP URL 복사</string>
+    <string name="settings_mcp_tunnel_carrier_title">캐리어 터널</string>
+    <string name="settings_mcp_tunnel_carrier_auto">자동 (첫 번째 활성 터널)</string>
+    <string name="settings_mcp_tunnel_tls_title">터널 TLS 모드</string>
+    <string name="settings_mcp_tunnel_tls_auto">자동 (E2E 오버레이는 HTTP, OpenVPN/AnyConnect는 HTTPS)</string>
+    <string name="settings_mcp_tunnel_tls_always">항상 HTTPS (TLS) 요구</string>
+    <string name="settings_mcp_tunnel_allowlist_title">허용된 터널 피어 IP / CIDR</string>
+    <string name="settings_mcp_tunnel_allowlist_any">바인딩된 터널의 모든 피어</string>
+    <string name="settings_mcp_tunnel_allowlist_hint">쉼표로 구분된 IPv4/IPv6 주소 또는 CIDR 접두사 (비워 두면 터널의 모든 피어 허용).</string>
+    <string name="settings_mcp_allow_pairings_title">새 MCP 페어링 허용</string>
+    <string name="settings_mcp_allow_pairings_on">잠금 해제됨 — 새 클라이언트가 기기에서 승인을 요청합니다 (한 번에 하나씩)</string>
+    <string name="settings_mcp_allow_pairings_off">잠김 — 새 페어링 요청은 거부되며 기존 토큰은 계속 작동합니다</string>
+    <string name="settings_mutiny_pair_title">Mutiny 데스크톱 페어링</string>
+    <string name="settings_mutiny_pair_subtitle">세션 공유를 위해 Haven 터널 또는 SSH 포워딩으로 Mutiny 데스크톱에 연결</string>
+    <string name="settings_mutiny_pairing_wait">Mutiny 데스크톱에서 승인 대기 중…</string>
+    <string name="settings_mutiny_revoke">Mutiny 피어 연결 해제</string>
+    <string name="settings_mutiny_field_label">피어 이름</string>
+    <string name="settings_mutiny_field_url">Mutiny HTTP MCP URL</string>
+    <string name="settings_mutiny_direct_loopback">직접 루프백 / 오버레이 IP (터널 없음)</string>
+    <string name="settings_mutiny_field_token">사전 공유 토큰 (선택 사항 — 비워 두면 탭하여 페어링)</string>
+    <string name="settings_mutiny_pair_action">페어링</string>
+    <string name="settings_mutiny_paired_toast">Mutiny (%1$s)와 페어링됨</string>
+    <string name="settings_ssh_refuse_rsa_title">기본으로 RSA SSH 알고리즘 거부</string>
+    <string name="settings_ssh_refuse_rsa_subtitle">연결별로 재정의하지 않는 한 SSH 프로필에서 RSA 호스트 키 및 인증을 허용하지 않습니다</string>
+    <string name="settings_ssh_require_pq_kex_title">기본으로 양자 내성 SSH KEX 필수</string>
+    <string name="settings_ssh_require_pq_kex_subtitle">연결별로 재정의하지 않는 한 SSH 프로필에서 mlkem768x25519 또는 sntrup761x25519를 필수로 요구합니다</string>
+    <string name="settings_desktop_scroll_speed_title">데스크톱 두 손가락 스크롤 속도</string>
+    <string name="settings_desktop_scroll_speed_subtitle">%1$.2f× — 두 손가락 스크롤로 원격 페이지가 움직이는 거리</string>
+    <string name="settings_desktop_scroll_speed_value">%1$.2f×</string>
+    <string name="settings_desktop_scroll_speed_hint">값이 클수록 한 번 밀 때 더 멀리 스크롤됩니다. 데스크톱 도구 모음의 두 손가락 모드가 스크롤일 때 적용됩니다.</string>
+    <string name="settings_desktop_scroll_inertia_title">데스크톱 관성 스크롤</string>
+    <string name="settings_desktop_scroll_inertia_subtitle">두 손가락으로 빠르게 밀면 원격 스크롤이 계속되다가 노트북 트랙패드처럼 서서히 멈춥니다</string>
 </resources>

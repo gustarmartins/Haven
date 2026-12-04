@@ -357,4 +357,138 @@ class TunnelViewModelTest {
         viewModel.setAutoProxyGuests(false)
         assertEquals(false, viewModel.autoProxyGuests.value)
     }
+
+    @Test
+    fun updateNetbird_roundTripsUnderlayTunnelIdAndRejectsSelfRouting() = runTest {
+        coEvery { repository.getById("t1") } returns existingRow(TunnelConfigType.NETBIRD)
+        viewModel.updateNetbirdConfig(
+            id = "t1",
+            label = "Home NetBird",
+            setupKey = "NBKEY-1",
+            managementURL = "https://netbird.lan",
+            underlayTunnelId = "t1",
+        )
+        advanceUntilIdle()
+        assertEquals("A tunnel cannot route its underlay through itself", viewModel.error.value)
+        coVerify(exactly = 0) { repository.save(any()) }
+
+        viewModel.dismissError()
+        val saved = slot<TunnelConfig>()
+        coEvery { repository.save(capture(saved)) } just runs
+        viewModel.updateNetbirdConfig(
+            id = "t1",
+            label = "Home NetBird",
+            setupKey = "NBKEY-1",
+            managementURL = "https://netbird.lan",
+            underlayTunnelId = "carrier-wg-1",
+        )
+        advanceUntilIdle()
+        val parsed = NetbirdConfigBlob.parse(saved.captured.configText)!!
+        assertEquals("carrier-wg-1", parsed.underlayTunnelId)
+    }
+
+    @Test
+    fun updateYggdrasil_roundTripsUnderlayTunnelIdAndRejectsSelfRouting() = runTest {
+        coEvery { repository.getById("t1") } returns existingRow(TunnelConfigType.YGGDRASIL)
+        viewModel.updateYggdrasilConfig(
+            id = "t1",
+            label = "Home Mesh",
+            peers = "tls://192.168.0.180:9001",
+            underlayTunnelId = "t1",
+        )
+        advanceUntilIdle()
+        assertEquals("A tunnel cannot route its underlay through itself", viewModel.error.value)
+        coVerify(exactly = 0) { repository.save(any()) }
+
+        viewModel.dismissError()
+        val saved = slot<TunnelConfig>()
+        coEvery { repository.save(capture(saved)) } just runs
+        viewModel.updateYggdrasilConfig(
+            id = "t1",
+            label = "Home Mesh",
+            peers = "tls://192.168.0.180:9001",
+            underlayTunnelId = "carrier-wg-1",
+        )
+        advanceUntilIdle()
+        val parsed = sh.haven.core.tunnel.YggdrasilConfigBlob.parse(saved.captured.configText)!!
+        assertEquals("carrier-wg-1", parsed.underlayTunnelId)
+    }
+
+    @Test
+    fun updateAnyConnect_roundTripsUnderlayTunnelIdRejectsSelfRoutingAndDisconnectsOnCarrierChange() = runTest {
+        coEvery { repository.getById("t1") } returns anyConnectRow(
+            AnyConnectConfigBlob("vpn.example", "alice", "pw"),
+        )
+        viewModel.updateAnyConnectConfig(
+            "t1",
+            "Corp",
+            AnyConnectForm("vpn.example", "alice", "pw", underlayTunnelId = "t1"),
+        )
+        advanceUntilIdle()
+        assertEquals("A tunnel cannot route its underlay through itself", viewModel.error.value)
+        coVerify(exactly = 0) { repository.save(any()) }
+
+        viewModel.dismissError()
+        val saved = slot<TunnelConfig>()
+        coEvery { repository.save(capture(saved)) } just runs
+        viewModel.updateAnyConnectConfig(
+            "t1",
+            "Corp",
+            AnyConnectForm("vpn.example", "alice", "pw", underlayTunnelId = "carrier-wg-1"),
+        )
+        advanceUntilIdle()
+        val parsed = AnyConnectConfigBlob.parse(saved.captured.configText)!!
+        assertEquals("carrier-wg-1", parsed.underlayTunnelId)
+        coVerify(exactly = 1) { sessions.disconnect("t1", signOut = false) }
+    }
+
+    @Test
+    fun wireguardAndAnyConnect_roundTripUnderlayNetworkAndValidateStrictValues() = runTest {
+        viewModel.addWireguardConfig("Lab WG", "[Interface]\nAddress = 10.0.0.2/32", underlayNetwork = "BLUETOOTH")
+        advanceUntilIdle()
+        assertEquals("Underlay network must be DEFAULT, WIFI, CELLULAR, or ETHERNET", viewModel.error.value)
+        coVerify(exactly = 0) { repository.save(any()) }
+
+        viewModel.dismissError()
+        val savedWg = slot<TunnelConfig>()
+        coEvery { repository.save(capture(savedWg)) } just runs
+        viewModel.addWireguardConfig("Lab WG", "[Interface]\nAddress = 10.0.0.2/32", underlayNetwork = "WIFI")
+        advanceUntilIdle()
+        val wgStored = String(savedWg.captured.configText, Charsets.UTF_8)
+        assertEquals(
+            sh.haven.core.tunnel.UnderlayNetworkPreference.WIFI,
+            sh.haven.core.tunnel.WireguardUnderlayConfig.extract(wgStored),
+        )
+
+        // Resetting WireGuard underlay network back to "" (DEFAULT) strips the comment directive.
+        coEvery { repository.getById("wg-1") } returns savedWg.captured.copy(id = "wg-1")
+        val updatedWg = slot<TunnelConfig>()
+        coEvery { repository.save(capture(updatedWg)) } just runs
+        viewModel.updateWireguardConfig(
+            id = "wg-1",
+            label = "Lab WG",
+            configText = sh.haven.core.tunnel.WireguardUnderlayConfig.stripDirective(wgStored),
+            underlayNetwork = "",
+        )
+        advanceUntilIdle()
+        assertEquals(
+            "[Interface]\nAddress = 10.0.0.2/32",
+            String(updatedWg.captured.configText, Charsets.UTF_8),
+        )
+
+        // Changing AnyConnect underlayNetwork disconnects the live tunnel (keeping session resumable).
+        coEvery { repository.getById("t1") } returns anyConnectRow(
+            AnyConnectConfigBlob("vpn.example", "alice", "pw"),
+        )
+        val savedAc = slot<TunnelConfig>()
+        coEvery { repository.save(capture(savedAc)) } just runs
+        viewModel.updateAnyConnectConfig(
+            "t1",
+            "Corp",
+            AnyConnectForm("vpn.example", "alice", "pw", underlayNetwork = "WIFI"),
+        )
+        advanceUntilIdle()
+        assertEquals("WIFI", AnyConnectConfigBlob.parse(savedAc.captured.configText)!!.underlayNetwork)
+        coVerify(exactly = 1) { sessions.disconnect("t1", signOut = false) }
+    }
 }

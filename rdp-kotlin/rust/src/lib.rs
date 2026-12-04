@@ -3,8 +3,14 @@ use std::sync::{Arc, Mutex, RwLock};
 use log::{debug, error, info, warn};
 
 mod bitmap_bridge;
+mod cliprdr;
 mod egfx;
+mod rdpdr;
+mod rdpeai;
+mod rdpecam;
 mod rdpei;
+mod rdpel;
+mod rdpsnd;
 mod redirection;
 mod yuv;
 
@@ -234,6 +240,56 @@ pub struct RdpConfig {
     /// servers inject raw scancodes and ignore this entirely. Pass 0 to get
     /// the previous behaviour (0x0409, US English).
     pub keyboard_layout: u32,
+    /// #890: negotiate the `cliprdr` static virtual channel (MS-RDPECLIP) for
+    /// two-way text clipboard sync. Defaults to true so callers that omit the
+    /// field preserve existing behaviour until per-profile toggles land.
+    #[uniffi(default = true)]
+    pub enable_clipboard: bool,
+    /// #890: remote audio routing (`PlayOnDevice` via `RDPSND` /
+    /// `AUDIO_PLAYBACK_DVC`, `PlayOnServer` via `INFO_REMOTECONSOLEAUDIO`, or
+    /// `Disabled` via `INFO_NOAUDIOPLAYBACK`).
+    pub audio_mode: RdpAudioMode,
+    /// #890: optional share name for SAF folder redirection (`MS-RDPEFS` over
+    /// static `rdpdr` channel). `None` keeps drive redirection disabled unless
+    /// explicitly configured on the connection profile.
+    #[uniffi(default = None)]
+    pub shared_folder_name: Option<String>,
+    /// #890: negotiate the `Microsoft::Windows::RDS::Location` dynamic channel
+    /// (`MS-RDPEL`) for forwarding device location fixes. Off by default.
+    #[uniffi(default = false)]
+    pub enable_location: bool,
+    /// #890: negotiate `RDCamera_Device_Enumerator` (`MS-RDPECAM`) for
+    /// redirecting device cameras to the remote session. Off by default.
+    #[uniffi(default = false)]
+    pub enable_camera: bool,
+    /// #890: negotiate `AUDIO_INPUT` (`MS-RDPEAI`) for redirecting device
+    /// microphone audio to the remote session. Off by default.
+    #[uniffi(default = false)]
+    pub enable_microphone: bool,
+    /// #920: enable Kerberos authentication inside CredSSP / NLA (SPNEGO).
+    /// Requires `enable_credssp = true` and a hostname/FQDN target (not a bare
+    /// IP) so the `TERMSRV/<hostname>` SPN can be built. Off by default.
+    #[uniffi(default = false)]
+    pub use_kerberos: bool,
+    /// #920: KDC endpoint for Kerberos authentication, e.g. `tcp://dc01.corp.local:88`
+    /// or `dc01.corp.local`. On Android, Kotlin resolves `_kerberos._tcp.<realm>`
+    /// via DNS SRV when the profile leaves this blank and passes the resolved
+    /// `tcp://host:port` here.
+    #[uniffi(default = None)]
+    pub kdc_url: Option<String>,
+    /// #920: logical target server hostname used for the Kerberos SPN
+    /// (`TERMSRV/<server_name>`) independently of the TCP socket host (which is
+    /// `127.0.0.1` when tunnelled over SSH `-L`). Defaults to the socket host
+    /// when `None` or blank.
+    #[uniffi(default = None)]
+    pub server_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RdpAudioMode {
+    PlayOnDevice,
+    PlayOnServer,
+    Disabled,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -277,6 +333,104 @@ pub trait FrameCallback: Send + Sync {
 #[uniffi::export(with_foreign)]
 pub trait ClipboardCallback: Send + Sync {
     fn on_remote_clipboard(&self, text: String);
+}
+
+#[uniffi::export(with_foreign)]
+pub trait AudioCallback: Send + Sync {
+    fn on_audio_pcm(&self, pcm_s16le: Vec<u8>, sample_rate: u32, channels: u16);
+    fn on_audio_volume(&self, left: f32, right: f32);
+    fn on_audio_close(&self);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RdpDriveEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified_ms: i64,
+    pub read_only: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RdpDriveStatus {
+    Ok,
+    NotFound,
+    PathNotFound,
+    AlreadyExists,
+    NotADirectory,
+    IsADirectory,
+    DirectoryNotEmpty,
+    AccessDenied,
+    WriteProtected,
+    DiskFull,
+    InvalidName,
+    IoError,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RdpDriveListResult {
+    pub status: RdpDriveStatus,
+    pub entries: Vec<RdpDriveEntry>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RdpDriveReadResult {
+    pub status: RdpDriveStatus,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RdpDriveWriteResult {
+    pub status: RdpDriveStatus,
+    pub written: u32,
+}
+
+#[uniffi::export(with_foreign)]
+pub trait DriveCallback: Send + Sync {
+    fn stat(&self, path: String) -> Option<RdpDriveEntry>;
+    fn list_dir(&self, path: String) -> RdpDriveListResult;
+    fn mkdir(&self, path: String) -> RdpDriveStatus;
+    fn create_file(&self, path: String, overwrite: bool) -> RdpDriveStatus;
+    fn read_at(&self, path: String, offset: u64, length: u32) -> RdpDriveReadResult;
+    fn write_at(&self, path: String, offset: u64, data: Vec<u8>) -> RdpDriveWriteResult;
+    fn truncate(&self, path: String, size: u64) -> RdpDriveStatus;
+    fn delete_path(&self, path: String, is_dir: bool) -> RdpDriveStatus;
+    fn rename_path(&self, from_path: String, to_path: String, replace_if_exists: bool) -> RdpDriveStatus;
+    fn close_path(&self, path: String);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RdpCameraFormat {
+    Mjpg,
+    Nv12,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct RdpCameraMode {
+    pub format: RdpCameraFormat,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RdpCameraDevice {
+    pub id: String,
+    pub name: String,
+    pub modes: Vec<RdpCameraMode>,
+}
+
+#[uniffi::export(with_foreign)]
+pub trait CameraCallback: Send + Sync {
+    fn list_cameras(&self) -> Vec<RdpCameraDevice>;
+    fn start_stream(&self, camera_id: String, mode: RdpCameraMode) -> bool;
+    fn stop_stream(&self, camera_id: String);
+}
+
+#[uniffi::export(with_foreign)]
+pub trait MicrophoneCallback: Send + Sync {
+    fn on_mic_open(&self, sample_rate: u32, channels: u16, frames_per_packet: u32) -> bool;
+    fn on_mic_close(&self);
 }
 
 /// #425: decodes one EGFX AVC420 (H.264 YUV420) access unit to RGBA. Rust owns
@@ -460,12 +614,16 @@ pub trait SessionCallback: Send + Sync {
 }
 
 /// Internal state for the RDP session.
-struct SessionState {
+pub(crate) struct SessionState {
     connected: bool,
     framebuffer: Option<FrameData>,
     dirty_rects: Vec<RdpRect>,
     frame_callback: Option<Arc<dyn FrameCallback>>,
     clipboard_callback: Option<Arc<dyn ClipboardCallback>>,
+    pub(crate) audio_callback: Option<Arc<dyn AudioCallback>>,
+    pub(crate) drive_callback: Option<Arc<dyn DriveCallback>>,
+    pub(crate) camera_callback: Option<Arc<dyn CameraCallback>>,
+    pub(crate) mic_callback: Option<Arc<dyn MicrophoneCallback>>,
     session_callback: Option<Arc<dyn SessionCallback>>,
     pointer_callback: Option<Arc<dyn PointerCallback>>,
     /// #425: MediaCodec-backed H.264 decoder for EGFX AVC420 tiles (KRDP).
@@ -506,7 +664,6 @@ enum InputEvent {
     MouseMove { x: u16, y: u16 },
     MouseButton { button: MouseButton, pressed: bool },
     MouseWheel { vertical: bool, delta: i16 },
-    ClipboardText(String),
 }
 
 /// Phase of a touch contact for MS-RDPEI multi-touch injection (#778).
@@ -557,6 +714,10 @@ pub struct RdpClient {
     input_queue: Arc<Mutex<Vec<InputEvent>>>,
     touch_state: Arc<Mutex<TouchInputState>>,
     rdpei_active: Arc<std::sync::atomic::AtomicBool>,
+    clipboard_state: Arc<Mutex<cliprdr::SharedCliprdrState>>,
+    location_state: Arc<Mutex<rdpel::SharedLocationState>>,
+    camera_state: Arc<rdpecam::SharedCameraState>,
+    mic_state: Arc<rdpeai::SharedMicrophoneState>,
     session_thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -579,6 +740,10 @@ impl RdpClient {
                 dirty_rects: Vec::new(),
                 frame_callback: None,
                 clipboard_callback: None,
+                audio_callback: None,
+                drive_callback: None,
+                camera_callback: None,
+                mic_callback: None,
                 session_callback: None,
                 pointer_callback: None,
             avc_decoder: None,
@@ -593,6 +758,10 @@ impl RdpClient {
             input_queue: Arc::new(Mutex::new(Vec::new())),
             touch_state: Arc::new(Mutex::new(TouchInputState::new())),
             rdpei_active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            clipboard_state: Arc::new(Mutex::new(cliprdr::SharedCliprdrState::new())),
+            location_state: Arc::new(Mutex::new(rdpel::SharedLocationState::new())),
+            camera_state: Arc::new(rdpecam::SharedCameraState::new()),
+            mic_state: Arc::new(rdpeai::SharedMicrophoneState::new()),
             session_thread: Mutex::new(None),
         }
     }
@@ -615,8 +784,28 @@ impl RdpClient {
         // the target's shape, so nothing here needs to name it.
         remember_secret(&self.config.username);
         remember_secret(&self.config.domain);
+        if !self.config.domain.is_empty() {
+            // #920/#477: Kerberos logs the realm in uppercase (`CORP.LOCAL`) and
+            // SPNs in lowercase (`TERMSRV/host.corp.local`).
+            remember_secret(&self.config.domain.to_ascii_uppercase());
+            remember_secret(&self.config.domain.to_ascii_lowercase());
+        }
+        if let Some((_, suffix)) = self.config.username.rsplit_once('@') {
+            remember_secret(&suffix.to_ascii_uppercase());
+            remember_secret(&suffix.to_ascii_lowercase());
+        }
         remember_secret(&self.config.password);
         remember_secret(&host);
+        if let Some(ref sn) = self.config.server_name {
+            remember_secret(sn);
+            remember_secret(&sn.to_ascii_lowercase());
+        }
+        if let Some(ref kdc) = self.config.kdc_url {
+            remember_secret(kdc);
+            if let Some(kdc_host) = extract_kdc_secret_host(kdc) {
+                remember_secret(&kdc_host);
+            }
+        }
         if let Some(ref proxy) = socks_proxy {
             remember_secret(&proxy.host);
         }
@@ -659,6 +848,10 @@ impl RdpClient {
         let input_queue = Arc::clone(&self.input_queue);
         let touch_state = Arc::clone(&self.touch_state);
         let rdpei_active = Arc::clone(&self.rdpei_active);
+        let clipboard_state = Arc::clone(&self.clipboard_state);
+        let location_state = Arc::clone(&self.location_state);
+        let camera_state = Arc::clone(&self.camera_state);
+        let mic_state = Arc::clone(&self.mic_state);
         let server_name = host.clone();
         // #117: a followed redirection reconnects from inside the session
         // thread, through the same route (SOCKS or direct) as the original.
@@ -705,8 +898,13 @@ impl RdpClient {
                             &input_queue,
                             &touch_state,
                             &rdpei_active,
+                            &clipboard_state,
+                            &location_state,
+                            &camera_state,
+                            &mic_state,
                             &server_name,
                             server_addr,
+                            redial_socks.as_ref(),
                             redirect_plan.as_ref(),
                             redirect_hops,
                         )
@@ -995,8 +1193,20 @@ impl RdpClient {
     }
 
     pub fn send_clipboard_text(&self, text: String) {
-        if let Ok(mut q) = self.input_queue.lock() {
-            q.push(InputEvent::ClipboardText(text));
+        if !self.config.enable_clipboard {
+            return;
+        }
+        if let Ok(mut st) = self.clipboard_state.lock() {
+            st.queue_local_text(text);
+        }
+    }
+
+    pub fn send_location(&self, latitude: f64, longitude: f64, altitude_meters: i32) {
+        if !self.config.enable_location {
+            return;
+        }
+        if let Ok(mut st) = self.location_state.lock() {
+            st.queue_location(latitude, longitude, altitude_meters);
         }
     }
 
@@ -1004,6 +1214,58 @@ impl RdpClient {
         if let Ok(mut s) = self.state.write() {
             s.clipboard_callback = Some(cb);
         }
+    }
+
+    pub fn set_audio_callback(&self, cb: Arc<dyn AudioCallback>) {
+        if let Ok(mut s) = self.state.write() {
+            s.audio_callback = Some(cb);
+        }
+    }
+
+    pub fn set_drive_callback(&self, cb: Arc<dyn DriveCallback>) {
+        if let Ok(mut s) = self.state.write() {
+            s.drive_callback = Some(cb);
+        }
+    }
+
+    pub fn set_camera_callback(&self, cb: Arc<dyn CameraCallback>) {
+        if let Ok(mut s) = self.state.write() {
+            s.camera_callback = Some(cb);
+        }
+    }
+
+    pub fn has_pending_camera_request(&self, camera_id: String) -> bool {
+        if !self.config.enable_camera {
+            return false;
+        }
+        self.camera_state.has_pending_request(&camera_id)
+    }
+
+    pub fn push_camera_sample(&self, camera_id: String, sample: Vec<u8>) -> bool {
+        if !self.config.enable_camera {
+            return false;
+        }
+        self.camera_state.push_sample(&camera_id, sample)
+    }
+
+    pub fn set_microphone_callback(&self, cb: Arc<dyn MicrophoneCallback>) {
+        if let Ok(mut s) = self.state.write() {
+            s.mic_callback = Some(cb);
+        }
+    }
+
+    pub fn is_microphone_capturing(&self) -> bool {
+        if !self.config.enable_microphone {
+            return false;
+        }
+        self.mic_state.is_capturing()
+    }
+
+    pub fn push_microphone_pcm(&self, pcm_s16le: Vec<u8>) -> bool {
+        if !self.config.enable_microphone {
+            return false;
+        }
+        self.mic_state.push_pcm(pcm_s16le)
     }
 
     /// #425: register the AVC420 (H.264) decoder used for EGFX tiles from
@@ -1241,7 +1503,7 @@ fn build_config(config: &RdpConfig) -> ironrdp_connector::Config {
         hardware_id: None,
         request_data: None,
         autologon: true,
-        enable_audio_playback: false,
+        enable_audio_playback: !matches!(config.audio_mode, RdpAudioMode::Disabled),
         enable_audio_capture: false,
         performance_flags: ironrdp_pdu::rdp::client_info::PerformanceFlags::default(),
         license_cache: None,
@@ -1317,11 +1579,14 @@ fn diagnose_tls_error(e: &rustls::Error) -> String {
 /// Output is consumed by `RdpViewModel.describeError` on the Kotlin
 /// side, which adds workaround hints (e.g. "try unchecking NLA")
 /// keyed off the leading classification word.
-fn diagnose_finalize_error(e: &ironrdp_connector::ConnectorError) -> String {
+fn diagnose_finalize_error(
+    e: &ironrdp_connector::ConnectorError,
+    last_kdc_error: Option<&str>,
+) -> String {
     use ironrdp_connector::{ConnectorErrorKind, sspi};
 
     let raw = format!("{:?}", e);
-    let kind_str = match e.kind() {
+    let mut kind_str = match e.kind() {
         ConnectorErrorKind::Credssp(sspi_err) => {
             let inner = diagnose_credssp_error(sspi_err);
             // Tag with "Credssp:" so the Kotlin classifier can pivot
@@ -1350,6 +1615,14 @@ fn diagnose_finalize_error(e: &ironrdp_connector::ConnectorError) -> String {
         // any future-added variants by falling back to substring sniffing.
         _ => classify_raw_finalize(&raw),
     };
+    // #920: sspi::Negotiate silently falls back from Kerberos to NTLM when KDC
+    // exchange fails (e.g. KDC unreachable). Against a Kerberos-only server the
+    // fallback is then rejected, hiding the real KDC failure unless we surface it.
+    if let Some(kdc_err) = last_kdc_error {
+        if !kind_str.contains(kdc_err) {
+            kind_str.push_str(&format!(" [Kerberos KDC error: {kdc_err}]"));
+        }
+    }
     let _ = sspi::ErrorKind::OutOfSequence; // suppress unused-import warning
     kind_str
 }
@@ -1428,7 +1701,13 @@ fn diagnose_credssp_error(e: &ironrdp_connector::sspi::Error) -> String {
         ErrorKind::NoCredentials => "no credentials provided",
         ErrorKind::InvalidToken => "server returned invalid CredSSP token",
         ErrorKind::OutOfSequence => "CredSSP messages out of sequence",
-        ErrorKind::TimeSkew => "system clock differs from server's by too much",
+        ErrorKind::TimeSkew => "system clock differs from KDC/server by too much",
+        ErrorKind::NoAuthenticatingAuthority => {
+            "could not reach Kerberos KDC or domain authority (check VPN, DNS SRV, or KDC server setting)"
+        }
+        ErrorKind::UnknownCredentials | ErrorKind::TargetUnknown => {
+            "Kerberos principal or server SPN not found (check domain/realm and use the server's FQDN)"
+        }
         _ => "CredSSP failed",
     };
     format!("{} ({:?}: {})", kind_label, e.error_type, e.description)
@@ -1816,8 +2095,13 @@ fn run_rdp_session(
     input_queue: &Arc<Mutex<Vec<InputEvent>>>,
     touch_state: &Arc<Mutex<TouchInputState>>,
     rdpei_active: &Arc<std::sync::atomic::AtomicBool>,
+    clipboard_state: &Arc<Mutex<cliprdr::SharedCliprdrState>>,
+    location_state: &Arc<Mutex<rdpel::SharedLocationState>>,
+    camera_state: &Arc<rdpecam::SharedCameraState>,
+    mic_state: &Arc<rdpeai::SharedMicrophoneState>,
     server_name: &str,
     server_addr: SocketAddr,
+    socks_proxy: Option<&SocksProxyConfig>,
     redirect: Option<&redirection::RedirectFollow>,
     redirect_hops: u8,
 ) -> Result<Option<redirection::RedirectFollow>, String> {
@@ -1832,6 +2116,22 @@ fn run_rdp_session(
         ts.builder.reset();
         ts.fallback_pointer_id = None;
     }
+    if let Ok(mut cs) = clipboard_state.lock() {
+        cs.reset_for_connection();
+    }
+    if let Ok(mut ls) = location_state.lock() {
+        ls.reset_for_connection();
+    }
+    camera_state.reset_for_connection();
+    let _camera_guard = crate::rdpecam::CameraSessionGuard {
+        camera_state,
+        session_state: state,
+    };
+    mic_state.reset_for_connection();
+    let _mic_guard = crate::rdpeai::MicrophoneSessionGuard {
+        mic_state,
+        session_state: state,
+    };
 
     let mut rdp_config = build_config(config);
     // #117: a followed redirection replays the server's routing token in the
@@ -1876,17 +2176,63 @@ fn run_rdp_session(
             let pdu: ironrdp_displaycontrol::pdu::DisplayControlPdu = layout.into();
             Ok(vec![Box::new(pdu)])
         });
-    let mut connector = ironrdp_connector::ClientConnector::new(rdp_config, server_addr)
-        .with_static_channel(
-            ironrdp_dvc::DrdynvcClient::new()
-                .with_dynamic_channel(crate::egfx::EgfxProcessor::new(
-                    state.clone(),
-                    config.progressive_upgrade,
-                    config.avc_enabled,
-                ))
-                .with_dynamic_channel(display_control)
-                .with_dynamic_channel(crate::rdpei::RdpeiClient::new(Arc::clone(rdpei_active))),
+    let mut drdynvc = ironrdp_dvc::DrdynvcClient::new()
+        .with_dynamic_channel(crate::egfx::EgfxProcessor::new(
+            state.clone(),
+            config.progressive_upgrade,
+            config.avc_enabled,
+        ))
+        .with_dynamic_channel(display_control)
+        .with_dynamic_channel(crate::rdpei::RdpeiClient::new(Arc::clone(rdpei_active)));
+    if config.audio_mode == RdpAudioMode::PlayOnDevice {
+        drdynvc = crate::rdpsnd::attach_to_drdynvc(drdynvc, Arc::clone(state));
+    }
+    if config.enable_location {
+        drdynvc = drdynvc.with_dynamic_channel(crate::rdpel::new_dvc_client());
+    }
+    if config.enable_camera {
+        drdynvc = crate::rdpecam::attach_to_drdynvc(
+            drdynvc,
+            Arc::clone(state),
+            Arc::clone(camera_state),
         );
+    }
+    if config.enable_microphone {
+        drdynvc = crate::rdpeai::attach_to_drdynvc(
+            drdynvc,
+            Arc::clone(state),
+            Arc::clone(mic_state),
+        );
+    }
+    let mut connector =
+        ironrdp_connector::ClientConnector::new(rdp_config, server_addr).with_static_channel(drdynvc);
+    if config.enable_clipboard {
+        connector = connector.with_static_channel(crate::cliprdr::new_client(Arc::clone(
+            clipboard_state,
+        )));
+    }
+    let shared_drive_name = config
+        .shared_folder_name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .filter(|_| state.read().ok().is_some_and(|s| s.drive_callback.is_some()));
+    if config.audio_mode == RdpAudioMode::PlayOnDevice {
+        connector = connector.with_static_channel(crate::rdpsnd::new_static_client(Arc::clone(state)));
+    } else if shared_drive_name.is_some() {
+        // [MS-RDPEFS] Appendix A<1>: Windows RDP servers ignore `rdpdr` unless
+        // the `rdpsnd` static channel is also advertised in ClientNetworkData.
+        connector = connector.with_static_channel(crate::rdpsnd::new_noop_static_client());
+    }
+    if let Some(drive_name) = shared_drive_name {
+        connector = connector.with_static_channel(crate::rdpdr::new_static_client(
+            Arc::clone(state),
+            drive_name,
+        ));
+    } else if config.audio_mode == RdpAudioMode::PlayOnDevice {
+        // [MS-RDPEA] Appendix A<1>: Windows Vista and later require `rdpdr`
+        // to be joined before the server sends `rdpsnd` audio playback traffic.
+        connector = connector.with_static_channel(crate::rdpdr::new_noop_static_client());
+    }
 
     // Keep a clone of the underlying TCP stream so we can adjust the read
     // timeout out-of-band without having to reach through the TLS wrap.
@@ -1939,7 +2285,13 @@ fn run_rdp_session(
     }
 
     let tls_shared = SharedTls::new(rustls::StreamOwned::new(tls_conn, socket));
-    let mut tls_framed = Framed::new_with_leftover(tls_shared.clone(), leftover);
+    let mut handshake_framed = Framed::new_with_leftover(
+        crate::rdpsnd::HandshakeAudioStream::new(
+            tls_shared.clone(),
+            config.audio_mode == RdpAudioMode::PlayOnServer,
+        ),
+        leftover,
+    );
 
     let upgraded = mark_as_upgraded(should_upgrade, &mut connector);
 
@@ -1985,31 +2337,43 @@ fn run_rdp_session(
     };
 
     // Phase 4: CredSSP + remaining connection sequence
-    let sname = ServerName::new(server_name.to_string());
+    // #920: Use the logical target hostname for `TERMSRV/<hostname>` SPN even
+    // when the TCP socket is forwarded over SSH (`127.0.0.1`).
+    let spn_host = config
+        .server_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(server_name);
+    let sname = ServerName::new(spn_host.to_string());
 
-    // No-op network client (reqwest not available on Android).
-    // CredSSP's NTLM path doesn't make network calls; only Kerberos does.
-    struct NoopNetworkClient;
-    impl ironrdp_connector::sspi::network_client::NetworkClient for NoopNetworkClient {
-        fn send(&self, _request: &ironrdp_connector::sspi::NetworkRequest) -> ironrdp_connector::sspi::Result<Vec<u8>> {
-            Err(ironrdp_connector::sspi::Error::new(
-                ironrdp_connector::sspi::ErrorKind::NoAuthenticatingAuthority,
-                "Network client not available on Android",
-            ))
-        }
-    }
-    let mut network_client = NoopNetworkClient;
+    let kerberos_config = if config.use_kerberos && config.enable_credssp {
+        Some(build_kerberos_config(
+            spn_host,
+            config.kdc_url.as_deref(),
+            "Haven",
+        )?)
+    } else {
+        None
+    };
+
+    let mut network_client = KdcNetworkClient::new(socks_proxy.cloned());
 
     let outcome = connect_finalize(
         upgraded,
         connector,
-        &mut tls_framed,
+        &mut handshake_framed,
         &mut network_client,
         sname,
         server_public_key,
-        None, // no Kerberos config
+        kerberos_config,
     )
-    .map_err(|e| diagnose_finalize_error(&e))?;
+    .map_err(|e| {
+        let kdc_err = network_client.last_error();
+        diagnose_finalize_error(&e, kdc_err.as_deref())
+    })?;
+    let (hs_stream, post_finalize_leftover) = handshake_framed.into_inner();
+    let mut tls_framed = Framed::new_with_leftover(hs_stream.into_inner(), post_finalize_leftover);
 
     let connection_result = match outcome {
         ironrdp_connector::ConnectionOutcome::Connected(res) => res,
@@ -2293,10 +2657,20 @@ fn run_rdp_session(
             }
         }
         perf.maybe_report();
-        if input_thread.is_none() || last_input_at.is_some() {
-            let want_timeout = match last_input_at {
-                Some(t) if t.elapsed() < INPUT_ACTIVE_WINDOW => INPUT_ACTIVE_TIMEOUT,
-                _ => IDLE_TIMEOUT,
+        let media_uplink_streaming = (config.enable_camera && camera_state.has_active_stream())
+            || (config.enable_microphone && mic_state.is_capturing());
+        if input_thread.is_none()
+            || last_input_at.is_some()
+            || media_uplink_streaming
+            || current_timeout != IDLE_TIMEOUT
+        {
+            let want_timeout = if media_uplink_streaming {
+                INPUT_ACTIVE_TIMEOUT
+            } else {
+                match last_input_at {
+                    Some(t) if t.elapsed() < INPUT_ACTIVE_WINDOW => INPUT_ACTIVE_TIMEOUT,
+                    _ => IDLE_TIMEOUT,
+                }
             };
             if want_timeout != current_timeout
                 && stream_ctl.set_read_timeout(Some(want_timeout)).is_ok()
@@ -2360,6 +2734,48 @@ fn run_rdp_session(
                 }
                 Err(e) => {
                     error!("{e}");
+                }
+            }
+        }
+
+        if config.enable_clipboard {
+            let (clip_frames, remote_texts) =
+                crate::cliprdr::flush_cliprdr(&mut active_stage, clipboard_state);
+            for bytes in clip_frames {
+                if let Err(e) = tls_framed.write_all(&bytes) {
+                    error!("Write CLIPRDR error: {:?}", e);
+                }
+            }
+            if !remote_texts.is_empty() {
+                let cb = state.read().ok().and_then(|s| s.clipboard_callback.clone());
+                if let Some(cb) = cb {
+                    for text in remote_texts {
+                        cb.on_remote_clipboard(text);
+                    }
+                }
+            }
+        }
+
+        if config.enable_location {
+            for bytes in crate::rdpel::flush_rdpel(&mut active_stage, location_state) {
+                if let Err(e) = tls_framed.write_all(&bytes) {
+                    error!("Write RDPEL error: {:?}", e);
+                }
+            }
+        }
+
+        if config.enable_camera {
+            for bytes in crate::rdpecam::flush_rdpecam(&mut active_stage, camera_state) {
+                if let Err(e) = tls_framed.write_all(&bytes) {
+                    error!("Write RDPECAM error: {:?}", e);
+                }
+            }
+        }
+
+        if config.enable_microphone {
+            for bytes in crate::rdpeai::flush_rdpeai(&mut active_stage, mic_state) {
+                if let Err(e) = tls_framed.write_all(&bytes) {
+                    error!("Write RDPEAI error: {:?}", e);
                 }
             }
         }
@@ -2589,6 +3005,31 @@ fn run_rdp_session(
                                     } else {
                                         return handle_server_redirect(&info, redirect_hops).map(Some);
                                     }
+                                }
+                            }
+                        }
+                        if config.enable_clipboard {
+                            let (clip_frames, remote_texts) =
+                                crate::cliprdr::flush_cliprdr(&mut active_stage, clipboard_state);
+                            for bytes in clip_frames {
+                                if let Err(e) = tls_framed.write_all(&bytes) {
+                                    error!("Write CLIPRDR response error: {:?}", e);
+                                }
+                            }
+                            if !remote_texts.is_empty() {
+                                let cb =
+                                    state.read().ok().and_then(|s| s.clipboard_callback.clone());
+                                if let Some(cb) = cb {
+                                    for text in remote_texts {
+                                        cb.on_remote_clipboard(text);
+                                    }
+                                }
+                            }
+                        }
+                        if config.enable_location {
+                            for bytes in crate::rdpel::flush_rdpel(&mut active_stage, location_state) {
+                                if let Err(e) = tls_framed.write_all(&bytes) {
+                                    error!("Write RDPEL response error: {:?}", e);
                                 }
                             }
                         }
@@ -2853,8 +3294,6 @@ fn fastpath_events_for(
                     },
                 )))
             }
-            // Clipboard travels on the CLIPRDR channel, not the input path.
-            InputEvent::ClipboardText(_) => smallvec::SmallVec::new(),
         };
         out.extend(ops);
     }
@@ -3527,6 +3966,342 @@ fn socks5_connect(
     Ok(stream)
 }
 
+/// Default Kerberos KDC port (RFC 4120).
+const DEFAULT_KDC_PORT: u16 = 88;
+/// Cap KDC response payloads to 4 MiB so a malformed length prefix cannot OOM.
+const MAX_KDC_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+const KDC_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const KDC_IO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Extract the bare host/IP token from a KDC URL or `host[:port]` string so
+/// `remember_secret` can scrub it from verbose logs (#477, #920).
+fn extract_kdc_secret_host(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let without_scheme = match trimmed.split_once("://") {
+        Some((_, rest)) => rest,
+        None => trimmed,
+    };
+    let authority = without_scheme.split('/').next().unwrap_or(without_scheme);
+    let host_only = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else if authority.matches(':').count() == 1 {
+        authority.split(':').next().unwrap_or(authority)
+    } else {
+        authority
+    };
+    let cleaned = host_only.trim().trim_end_matches('.');
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned.to_string())
+    }
+}
+
+/// Normalize a user-supplied or SRV-resolved KDC specification into a URL
+/// accepted by `ironrdp_connector::credssp::KerberosConfig::new` (#920).
+///
+/// Examples:
+/// - `dc01.corp.local` -> `tcp://dc01.corp.local:88`
+/// - `dc01.corp.local:88` -> `tcp://dc01.corp.local:88`
+/// - `[2001:db8::1]` -> `tcp://[2001:db8::1]:88`
+/// - `2001:db8::1` -> `tcp://[2001:db8::1]:88`
+/// - `tcp://dc01.corp.local` -> `tcp://dc01.corp.local:88`
+/// - `udp://dc01.corp.local:88` -> `udp://dc01.corp.local:88`
+fn normalize_kdc_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("KDC URL is empty".to_string());
+    }
+
+    let (scheme, rest) = if let Some((s, r)) = trimmed.split_once("://") {
+        let lower = s.to_ascii_lowercase();
+        match lower.as_str() {
+            "tcp" | "udp" | "http" | "https" => (lower, r.trim()),
+            other => {
+                return Err(format!(
+                    "Unsupported KDC URL scheme '{other}' (expected tcp, udp, http, or https)"
+                ));
+            }
+        }
+    } else {
+        ("tcp".to_string(), trimmed)
+    };
+
+    if rest.is_empty() {
+        return Err("KDC URL is missing a hostname".to_string());
+    }
+
+    if scheme == "http" || scheme == "https" {
+        return Ok(format!("{scheme}://{rest}"));
+    }
+
+    // Split optional path (none expected for tcp/udp) and check host[:port].
+    let authority = rest.split('/').next().unwrap_or(rest).trim_end_matches('.');
+    if authority.is_empty() {
+        return Err("KDC URL is missing a hostname".to_string());
+    }
+
+    let formatted_authority = if authority.starts_with('[') {
+        if let Some(close) = authority.find(']') {
+            let host_part = &authority[..=close];
+            let tail = &authority[close + 1..];
+            if tail.is_empty() {
+                format!("{host_part}:{DEFAULT_KDC_PORT}")
+            } else if let Some(port_str) = tail.strip_prefix(':') {
+                let port: u16 = port_str
+                    .parse()
+                    .map_err(|_| format!("Invalid KDC port '{port_str}'"))?;
+                format!("{host_part}:{port}")
+            } else {
+                return Err("Invalid bracketed IPv6 KDC address".to_string());
+            }
+        } else {
+            return Err("Unclosed '[' in IPv6 KDC address".to_string());
+        }
+    } else if authority.matches(':').count() > 1 {
+        // Bare IPv6 literal without brackets or port.
+        let _: std::net::Ipv6Addr = authority
+            .parse()
+            .map_err(|_| "Invalid IPv6 KDC address".to_string())?;
+        format!("[{authority}]:{DEFAULT_KDC_PORT}")
+    } else if let Some((host_part, port_str)) = authority.rsplit_once(':') {
+        let host_clean = host_part.trim().trim_end_matches('.');
+        if host_clean.is_empty() {
+            return Err("KDC URL is missing a hostname".to_string());
+        }
+        let port: u16 = port_str
+            .parse()
+            .map_err(|_| format!("Invalid KDC port '{port_str}'"))?;
+        format!("{host_clean}:{port}")
+    } else {
+        format!("{authority}:{DEFAULT_KDC_PORT}")
+    };
+
+    Ok(format!("{scheme}://{formatted_authority}"))
+}
+
+/// Validate target SPN hostname and construct IronRDP's `KerberosConfig` (#920).
+///
+/// Rejects bare IP addresses upfront because `sspi::Negotiate` downgrades IP
+/// targets to NTLM (`check_target_name_for_ntlm_downgrade`), which produces a
+/// misleading error on Kerberos-only RDP servers.
+fn build_kerberos_config(
+    spn_host: &str,
+    raw_kdc_url: Option<&str>,
+    client_hostname: &str,
+) -> Result<ironrdp_connector::credssp::KerberosConfig, String> {
+    let trimmed_host = spn_host.trim().trim_matches(|c| c == '[' || c == ']');
+    if trimmed_host.is_empty() {
+        return Err(
+            "Kerberos authentication requires a target hostname to build the TERMSRV/<hostname> SPN."
+                .to_string(),
+        );
+    }
+    if trimmed_host.parse::<std::net::IpAddr>().is_ok() {
+        return Err(
+            "Kerberos authentication requires the RDP server's hostname (FQDN), not an IP address, \
+             to build the TERMSRV/<hostname> service principal name."
+                .to_string(),
+        );
+    }
+
+    let normalized_kdc = match raw_kdc_url.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(normalize_kdc_url(raw)?),
+        None => None,
+    };
+
+    ironrdp_connector::credssp::KerberosConfig::new(normalized_kdc, client_hostname.to_string())
+        .map_err(|e| format!("Invalid Kerberos configuration: {e}"))
+}
+
+/// Blocking KDC transport for `sspi-rs` Kerberos inside CredSSP (#920).
+///
+/// Supports direct TCP (RFC 4120 4-byte big-endian length prefix) and direct
+/// UDP. When a Haven SOCKS5 tunnel proxy is active, TCP KDC traffic is routed
+/// through the same SOCKS5 proxy and UDP fails closed so no traffic leaks
+/// around the tunnel.
+struct KdcNetworkClient {
+    socks_proxy: Option<SocksProxyConfig>,
+    last_error: Mutex<Option<String>>,
+}
+
+impl KdcNetworkClient {
+    fn new(socks_proxy: Option<SocksProxyConfig>) -> Self {
+        Self {
+            socks_proxy,
+            last_error: Mutex::new(None),
+        }
+    }
+
+    fn record_error(&self, msg: &str) {
+        if let Ok(mut guard) = self.last_error.lock() {
+            *guard = Some(msg.to_string());
+        }
+    }
+
+    fn last_error(&self) -> Option<String> {
+        self.last_error.lock().ok().and_then(|g| g.clone())
+    }
+
+    fn fail(&self, msg: String) -> ironrdp_connector::sspi::Error {
+        self.record_error(&msg);
+        ironrdp_connector::sspi::Error::new(
+            ironrdp_connector::sspi::ErrorKind::NoAuthenticatingAuthority,
+            msg,
+        )
+    }
+
+    fn connect_tcp(&self, host: &str, port: u16) -> Result<TcpStream, String> {
+        let stream = match &self.socks_proxy {
+            Some(proxy) => socks5_connect(&proxy.host, proxy.port, host, port)
+                .map_err(|e| format!("KDC SOCKS5 connect failed: {e}"))?,
+            None => {
+                use std::net::ToSocketAddrs as _;
+                let addrs: Vec<SocketAddr> = (host, port)
+                    .to_socket_addrs()
+                    .map_err(|e| format!("KDC DNS resolution failed: {e}"))?
+                    .collect();
+                if addrs.is_empty() {
+                    return Err("KDC hostname resolved to no addresses".to_string());
+                }
+                let mut last_err = None;
+                let mut connected = None;
+                for addr in addrs {
+                    match TcpStream::connect_timeout(&addr, KDC_CONNECT_TIMEOUT) {
+                        Ok(s) => {
+                            connected = Some(s);
+                            break;
+                        }
+                        Err(e) => last_err = Some(e),
+                    }
+                }
+                connected.ok_or_else(|| {
+                    format!(
+                        "KDC TCP connect failed: {}",
+                        last_err
+                            .map(|e| e.to_string())
+                            .unwrap_or_else(|| "no reachable address".to_string())
+                    )
+                })?
+            }
+        };
+        stream
+            .set_read_timeout(Some(KDC_IO_TIMEOUT))
+            .map_err(|e| format!("KDC TCP set_read_timeout failed: {e}"))?;
+        stream
+            .set_write_timeout(Some(KDC_IO_TIMEOUT))
+            .map_err(|e| format!("KDC TCP set_write_timeout failed: {e}"))?;
+        Ok(stream)
+    }
+
+    fn send_tcp(&self, host: &str, port: u16, data: &[u8]) -> Result<Vec<u8>, String> {
+        use std::io::{Read as _, Write as _};
+        let mut stream = self.connect_tcp(host, port)?;
+        // sspi-rs already prepends the RFC 4120 4-byte BE length prefix on TCP.
+        stream
+            .write_all(data)
+            .map_err(|e| format!("KDC TCP write failed: {e}"))?;
+        let mut len_buf = [0u8; 4];
+        stream
+            .read_exact(&mut len_buf)
+            .map_err(|e| format!("KDC TCP read length failed: {e}"))?;
+        let body_len = u32::from_be_bytes(len_buf) as usize;
+        if body_len == 0 || body_len > MAX_KDC_RESPONSE_BYTES {
+            return Err(format!(
+                "KDC TCP response length out of bounds ({body_len} bytes)"
+            ));
+        }
+        let mut response = vec![0u8; 4 + body_len];
+        response[..4].copy_from_slice(&len_buf);
+        stream
+            .read_exact(&mut response[4..])
+            .map_err(|e| format!("KDC TCP read body failed: {e}"))?;
+        Ok(response)
+    }
+
+    fn send_udp(&self, host: &str, port: u16, data: &[u8]) -> Result<Vec<u8>, String> {
+        if self.socks_proxy.is_some() {
+            return Err(
+                "UDP KDC transport is not supported over a SOCKS5 tunnel; use tcp:// instead"
+                    .to_string(),
+            );
+        }
+        use std::net::{ToSocketAddrs as _, UdpSocket};
+        let addr = (host, port)
+            .to_socket_addrs()
+            .map_err(|e| format!("KDC UDP DNS resolution failed: {e}"))?
+            .next()
+            .ok_or_else(|| "KDC hostname resolved to no addresses".to_string())?;
+        let bind_addr = if addr.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" };
+        let socket =
+            UdpSocket::bind(bind_addr).map_err(|e| format!("KDC UDP bind failed: {e}"))?;
+        socket
+            .set_read_timeout(Some(KDC_IO_TIMEOUT))
+            .map_err(|e| format!("KDC UDP set_read_timeout failed: {e}"))?;
+        socket
+            .set_write_timeout(Some(KDC_IO_TIMEOUT))
+            .map_err(|e| format!("KDC UDP set_write_timeout failed: {e}"))?;
+        socket
+            .connect(addr)
+            .map_err(|e| format!("KDC UDP connect failed: {e}"))?;
+        socket
+            .send(data)
+            .map_err(|e| format!("KDC UDP send failed: {e}"))?;
+        let mut recv_buf = vec![0u8; 65535];
+        let n = socket
+            .recv(&mut recv_buf)
+            .map_err(|e| format!("KDC UDP recv failed: {e}"))?;
+        if n == 0 {
+            return Err("KDC UDP returned empty reply".to_string());
+        }
+        // sspi-rs expects UDP replies framed with a 4-byte BE length prefix.
+        let mut framed = Vec::with_capacity(4 + n);
+        framed.extend_from_slice(&(n as u32).to_be_bytes());
+        framed.extend_from_slice(&recv_buf[..n]);
+        Ok(framed)
+    }
+}
+
+impl ironrdp_connector::sspi::network_client::NetworkClient for KdcNetworkClient {
+    fn send(
+        &self,
+        request: &ironrdp_connector::sspi::NetworkRequest,
+    ) -> ironrdp_connector::sspi::Result<Vec<u8>> {
+        use ironrdp_connector::sspi::network_client::NetworkProtocol;
+
+        let raw_host = request.url.host_str().ok_or_else(|| {
+            self.fail("KDC request URL is missing a host".to_string())
+        })?;
+        let host = raw_host.trim_matches(|c| c == '[' || c == ']');
+        let port = request.url.port().unwrap_or(DEFAULT_KDC_PORT);
+
+        debug!(
+            "KDC request: protocol={:?} port={} bytes={} via_socks={}",
+            request.protocol,
+            port,
+            request.data.len(),
+            self.socks_proxy.is_some()
+        );
+
+        let result = match request.protocol {
+            NetworkProtocol::Tcp => self.send_tcp(host, port, &request.data),
+            NetworkProtocol::Udp => self.send_udp(host, port, &request.data),
+            NetworkProtocol::Http | NetworkProtocol::Https => Err(
+                "HTTP/HTTPS KDC proxy is not supported yet; use a direct TCP KDC (tcp://host:88)"
+                    .to_string(),
+            ),
+        };
+
+        result.map_err(|msg| {
+            warn!("Kerberos KDC exchange failed: {msg}");
+            self.fail(msg)
+        })
+    }
+}
+
 #[cfg(test)]
 mod codec_advertisement_tests {
     use super::{build_config, RdpConfig};
@@ -3545,6 +4320,15 @@ mod codec_advertisement_tests {
             progressive_upgrade: false,
             avc_enabled: true,
             keyboard_layout: 0,
+            enable_clipboard: true,
+            audio_mode: super::RdpAudioMode::PlayOnDevice,
+            shared_folder_name: None,
+            enable_location: false,
+            enable_camera: false,
+            enable_microphone: false,
+            use_kerberos: false,
+            kdc_url: None,
+            server_name: None,
         }
     }
 
@@ -3602,6 +4386,15 @@ mod region_tests {
             progressive_upgrade: false,
             avc_enabled: false,
             keyboard_layout: 0,
+            enable_clipboard: true,
+            audio_mode: super::RdpAudioMode::Disabled,
+            shared_folder_name: None,
+            enable_location: false,
+            enable_camera: false,
+            enable_microphone: false,
+            use_kerberos: false,
+            kdc_url: None,
+            server_name: None,
         });
         // Distinct value per pixel so a wrong row or column is detectable.
         let mut pixels = vec![0u8; w as usize * h as usize * 4];
@@ -3662,6 +4455,15 @@ mod region_tests {
             progressive_upgrade: false,
             avc_enabled: false,
             keyboard_layout: 0,
+            enable_clipboard: true,
+            audio_mode: super::RdpAudioMode::Disabled,
+            shared_folder_name: None,
+            enable_location: false,
+            enable_camera: false,
+            enable_microphone: false,
+            use_kerberos: false,
+            kdc_url: None,
+            server_name: None,
         });
         assert!(client.get_framebuffer_region(0, 0, 4, 4).is_none());
     }
@@ -4039,6 +4841,10 @@ mod framebuffer_publish_tests {
             dirty_rects: Vec::new(),
             frame_callback: None,
             clipboard_callback: None,
+            audio_callback: None,
+            drive_callback: None,
+            camera_callback: None,
+            mic_callback: None,
             session_callback: None,
             pointer_callback: None,
             avc_decoder: None,
@@ -4135,5 +4941,323 @@ mod framebuffer_publish_tests {
         assert_eq!(s.dirty_rects.len(), 1);
         assert_eq!((s.dirty_rects[0].x, s.dirty_rects[0].y), (1, 2));
         let _ = px(s.framebuffer.as_ref().unwrap(), 0, 0);
+    }
+}
+
+#[cfg(test)]
+mod kerberos_tests {
+    use super::{
+        build_kerberos_config, diagnose_finalize_error, extract_kdc_secret_host,
+        normalize_kdc_url, KdcNetworkClient, SocksProxyConfig,
+    };
+    use ironrdp_connector::sspi::network_client::{NetworkClient as _, NetworkProtocol};
+    use ironrdp_connector::sspi::NetworkRequest;
+    use std::io::{Read as _, Write as _};
+    use std::net::{TcpListener, UdpSocket};
+
+    fn make_url(raw: &str) -> ironrdp_connector::credssp::KerberosConfig {
+        build_kerberos_config("rdp01.corp.example", Some(raw), "Haven")
+            .expect("valid kerberos config")
+    }
+
+    #[test]
+    fn normalize_kdc_url_formats_common_inputs() {
+        assert_eq!(
+            normalize_kdc_url("dc01.corp.local").unwrap(),
+            "tcp://dc01.corp.local:88"
+        );
+        assert_eq!(
+            normalize_kdc_url("  dc01.corp.local.  ").unwrap(),
+            "tcp://dc01.corp.local:88"
+        );
+        assert_eq!(
+            normalize_kdc_url("dc01.corp.local:1088").unwrap(),
+            "tcp://dc01.corp.local:1088"
+        );
+        assert_eq!(
+            normalize_kdc_url("10.20.30.40").unwrap(),
+            "tcp://10.20.30.40:88"
+        );
+        assert_eq!(
+            normalize_kdc_url("2001:db8::1").unwrap(),
+            "tcp://[2001:db8::1]:88"
+        );
+        assert_eq!(
+            normalize_kdc_url("[2001:db8::1]").unwrap(),
+            "tcp://[2001:db8::1]:88"
+        );
+        assert_eq!(
+            normalize_kdc_url("[2001:db8::1]:9088").unwrap(),
+            "tcp://[2001:db8::1]:9088"
+        );
+        assert_eq!(
+            normalize_kdc_url("TCP://dc01.corp.local").unwrap(),
+            "tcp://dc01.corp.local:88"
+        );
+        assert_eq!(
+            normalize_kdc_url("udp://dc01.corp.local:88").unwrap(),
+            "udp://dc01.corp.local:88"
+        );
+        assert_eq!(
+            normalize_kdc_url("https://kdc.corp.example/KdcProxy").unwrap(),
+            "https://kdc.corp.example/KdcProxy"
+        );
+        assert!(normalize_kdc_url("").is_err());
+        assert!(normalize_kdc_url("ftp://dc01.corp.local").is_err());
+        assert!(normalize_kdc_url("dc01.corp.local:notaport").is_err());
+    }
+
+    #[test]
+    fn extract_kdc_secret_host_extracts_bare_host_for_redaction() {
+        assert_eq!(
+            extract_kdc_secret_host("tcp://dc01.corp.local:88").as_deref(),
+            Some("dc01.corp.local")
+        );
+        assert_eq!(
+            extract_kdc_secret_host("tcp://[2001:db8::1]:88").as_deref(),
+            Some("2001:db8::1")
+        );
+        assert_eq!(
+            extract_kdc_secret_host("10.0.0.5:88").as_deref(),
+            Some("10.0.0.5")
+        );
+        assert_eq!(extract_kdc_secret_host("   "), None);
+    }
+
+    #[test]
+    fn build_kerberos_config_rejects_ip_spn_and_accepts_hostnames() {
+        let ipv4_err = build_kerberos_config("10.0.0.5", Some("dc01.corp.local"), "Haven")
+            .unwrap_err();
+        assert!(ipv4_err.contains("TERMSRV/<hostname>"), "{ipv4_err}");
+
+        let ipv6_err = build_kerberos_config("::1", Some("dc01.corp.local"), "Haven")
+            .unwrap_err();
+        assert!(ipv6_err.contains("TERMSRV/<hostname>"), "{ipv6_err}");
+
+        let fqdn = build_kerberos_config("win11.corp.local", Some("dc01.corp.local"), "Haven")
+            .expect("FQDN accepted");
+        assert_eq!(
+            fqdn.kdc_proxy_url.as_ref().map(|u| u.as_str()),
+            Some("tcp://dc01.corp.local:88")
+        );
+        assert_eq!(fqdn.hostname, "Haven");
+
+        let short = build_kerberos_config("win11", None, "Haven").expect("short hostname accepted");
+        assert!(short.kdc_proxy_url.is_none());
+    }
+
+    #[test]
+    fn kdc_network_client_tcp_direct_round_trip() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock KDC");
+        let addr = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            let mut hdr = [0u8; 4];
+            sock.read_exact(&mut hdr).expect("read req len");
+            let len = u32::from_be_bytes(hdr) as usize;
+            let mut body = vec![0u8; len];
+            sock.read_exact(&mut body).expect("read req body");
+            assert_eq!(body, b"AS-REQ-PAYLOAD");
+
+            let reply = b"AS-REP-PAYLOAD";
+            let mut framed = Vec::with_capacity(4 + reply.len());
+            framed.extend_from_slice(&(reply.len() as u32).to_be_bytes());
+            framed.extend_from_slice(reply);
+            sock.write_all(&framed).expect("write reply");
+        });
+
+        let cfg = make_url(&format!("tcp://127.0.0.1:{}", addr.port()));
+        let mut req_bytes = Vec::new();
+        req_bytes.extend_from_slice(&(14u32).to_be_bytes());
+        req_bytes.extend_from_slice(b"AS-REQ-PAYLOAD");
+
+        let client = KdcNetworkClient::new(None);
+        let resp = client
+            .send(&NetworkRequest {
+                protocol: NetworkProtocol::Tcp,
+                url: cfg.kdc_proxy_url.unwrap(),
+                data: req_bytes,
+            })
+            .expect("KDC TCP round trip");
+
+        server.join().unwrap();
+        assert_eq!(&resp[..4], &(14u32).to_be_bytes());
+        assert_eq!(&resp[4..], b"AS-REP-PAYLOAD");
+        assert!(client.last_error().is_none());
+    }
+
+    #[test]
+    fn kdc_network_client_tcp_routes_through_socks5_proxy() {
+        // Real mock SOCKS5 proxy verifying KDC target host/port and forwarding framed KDC reply.
+        let proxy = TcpListener::bind("127.0.0.1:0").expect("bind mock SOCKS5");
+        let proxy_port = proxy.local_addr().unwrap().port();
+
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = proxy.accept().expect("accept");
+            // 1. SOCKS5 method negotiation
+            let mut greeting = [0u8; 3];
+            sock.read_exact(&mut greeting).expect("greeting");
+            assert_eq!(greeting, [0x05, 0x01, 0x00]);
+            sock.write_all(&[0x05, 0x00]).expect("method reply");
+
+            // 2. SOCKS5 CONNECT request
+            let mut req_hdr = [0u8; 5];
+            sock.read_exact(&mut req_hdr).expect("connect hdr");
+            assert_eq!(&req_hdr[..4], &[0x05, 0x01, 0x00, 0x03]);
+            let domain_len = req_hdr[4] as usize;
+            let mut domain = vec![0u8; domain_len];
+            sock.read_exact(&mut domain).expect("domain");
+            let mut port_buf = [0u8; 2];
+            sock.read_exact(&mut port_buf).expect("port");
+            assert_eq!(String::from_utf8(domain).unwrap(), "kdc.internal.test");
+            assert_eq!(u16::from_be_bytes(port_buf), 88);
+
+            // 3. SOCKS5 CONNECT OK reply (IPv4 127.0.0.1:0)
+            sock.write_all(&[0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0])
+                .expect("connect ok");
+
+            // 4. KDC RFC 4120 length-prefixed exchange
+            let mut kdc_len = [0u8; 4];
+            sock.read_exact(&mut kdc_len).expect("kdc len");
+            let n = u32::from_be_bytes(kdc_len) as usize;
+            let mut payload = vec![0u8; n];
+            sock.read_exact(&mut payload).expect("kdc payload");
+            assert_eq!(payload, b"TGS-REQ");
+
+            let reply = b"TGS-REP";
+            sock.write_all(&(reply.len() as u32).to_be_bytes()).unwrap();
+            sock.write_all(reply).unwrap();
+        });
+
+        let cfg = make_url("tcp://kdc.internal.test:88");
+        let mut req_bytes = Vec::new();
+        req_bytes.extend_from_slice(&(7u32).to_be_bytes());
+        req_bytes.extend_from_slice(b"TGS-REQ");
+
+        let client = KdcNetworkClient::new(Some(SocksProxyConfig {
+            host: "127.0.0.1".to_string(),
+            port: proxy_port,
+        }));
+        let resp = client
+            .send(&NetworkRequest {
+                protocol: NetworkProtocol::Tcp,
+                url: cfg.kdc_proxy_url.unwrap(),
+                data: req_bytes,
+            })
+            .expect("SOCKS5 KDC round trip");
+
+        server.join().unwrap();
+        assert_eq!(&resp[..4], &(7u32).to_be_bytes());
+        assert_eq!(&resp[4..], b"TGS-REP");
+    }
+
+    #[test]
+    fn kdc_network_client_rejects_oversized_tcp_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock KDC");
+        let addr = listener.local_addr().unwrap();
+
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 8];
+            let _ = sock.read(&mut buf);
+            // Claim a 100 MiB KDC reply — client must reject before allocating.
+            let _ = sock.write_all(&(100u32 * 1024 * 1024).to_be_bytes());
+        });
+
+        let cfg = make_url(&format!("tcp://127.0.0.1:{}", addr.port()));
+        let client = KdcNetworkClient::new(None);
+        let err = client
+            .send(&NetworkRequest {
+                protocol: NetworkProtocol::Tcp,
+                url: cfg.kdc_proxy_url.unwrap(),
+                data: vec![0, 0, 0, 4, 1, 2, 3, 4],
+            })
+            .unwrap_err();
+        server.join().unwrap();
+
+        assert_eq!(
+            err.error_type,
+            ironrdp_connector::sspi::ErrorKind::NoAuthenticatingAuthority
+        );
+        assert!(err.description.contains("out of bounds"), "{}", err.description);
+        assert!(client.last_error().unwrap().contains("out of bounds"));
+    }
+
+    #[test]
+    fn kdc_network_client_udp_direct_and_socks5_fail_closed() {
+        // Direct UDP round trip
+        let udp_server = UdpSocket::bind("127.0.0.1:0").expect("bind mock UDP KDC");
+        let udp_port = udp_server.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut buf = [0u8; 64];
+            let (n, peer) = udp_server.recv_from(&mut buf).expect("recv_from");
+            assert_eq!(&buf[..n], b"UDP-AS-REQ");
+            udp_server.send_to(b"UDP-AS-REP", peer).expect("send_to");
+        });
+
+        let cfg = make_url(&format!("udp://127.0.0.1:{udp_port}"));
+        let direct = KdcNetworkClient::new(None);
+        let resp = direct
+            .send(&NetworkRequest {
+                protocol: NetworkProtocol::Udp,
+                url: cfg.kdc_proxy_url.clone().unwrap(),
+                data: b"UDP-AS-REQ".to_vec(),
+            })
+            .expect("direct UDP round trip");
+        server.join().unwrap();
+        assert_eq!(&resp[..4], &(10u32).to_be_bytes());
+        assert_eq!(&resp[4..], b"UDP-AS-REP");
+
+        // UDP over SOCKS5 must fail closed without touching the network
+        let proxied = KdcNetworkClient::new(Some(SocksProxyConfig {
+            host: "127.0.0.1".to_string(),
+            port: 1,
+        }));
+        let err = proxied
+            .send(&NetworkRequest {
+                protocol: NetworkProtocol::Udp,
+                url: cfg.kdc_proxy_url.unwrap(),
+                data: b"UDP-AS-REQ".to_vec(),
+            })
+            .unwrap_err();
+        assert!(err.description.contains("SOCKS5"), "{}", err.description);
+    }
+
+    #[test]
+    fn kdc_network_client_rejects_http_proxy_clearly() {
+        let cfg = make_url("https://kdc.corp.example/KdcProxy");
+        let client = KdcNetworkClient::new(None);
+        let err = client
+            .send(&NetworkRequest {
+                protocol: NetworkProtocol::Https,
+                url: cfg.kdc_proxy_url.unwrap(),
+                data: vec![1, 2, 3],
+            })
+            .unwrap_err();
+        assert_eq!(
+            err.error_type,
+            ironrdp_connector::sspi::ErrorKind::NoAuthenticatingAuthority
+        );
+        assert!(
+            err.description.contains("HTTP/HTTPS KDC proxy is not supported"),
+            "{}",
+            err.description
+        );
+    }
+
+    #[test]
+    fn diagnose_finalize_error_surfaces_kdc_error_after_ntlm_fallback() {
+        let sspi_err = ironrdp_connector::sspi::Error::new(
+            ironrdp_connector::sspi::ErrorKind::LogonDenied,
+            "NTLM disabled by policy",
+        );
+        let conn_err = ironrdp_connector::ConnectorError::new(
+            "credssp",
+            ironrdp_connector::ConnectorErrorKind::Credssp(sspi_err),
+        );
+        let msg = diagnose_finalize_error(&conn_err, Some("KDC TCP connect failed: timed out"));
+        assert!(msg.contains("wrong username or password"), "{msg}");
+        assert!(msg.contains("Kerberos KDC error: KDC TCP connect failed: timed out"), "{msg}");
     }
 }

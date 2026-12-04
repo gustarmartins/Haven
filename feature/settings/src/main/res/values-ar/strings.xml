@@ -50,6 +50,13 @@
 
     <!-- Terminal section -->
     <string name="settings_session_persistence_title">استمرار الجلسة</string>
+    <string name="settings_default_address_family_title">عائلة العناوين الافتراضية</string>
+    <string name="settings_default_address_family_subtitle">لاتصالات SSH الجديدة</string>
+    <string name="settings_address_family_auto">تلقائي</string>
+    <string name="settings_address_family_ipv4_only">IPv4 فقط</string>
+    <string name="settings_address_family_ipv6_only">IPv6 فقط</string>
+    <string name="settings_address_family_ipv6_preferred">IPv6 مفضّل</string>
+    <string name="settings_address_family_ipv4_preferred">IPv4 مفضّل</string>
     <string name="settings_session_persistence_none">بلا</string>
     <string name="settings_font_size_title">حجم خط الطرفية</string>
     <string name="settings_font_size_subtitle">%1$dsp</string>
@@ -274,6 +281,8 @@
     <string name="settings_toolbar_key_scale">مقياس حجم المفتاح: %1$d%%</string>
     <string name="settings_toolbar_uniform_grid">شبكة مفاتيح موحّدة</string>
     <string name="settings_toolbar_uniform_grid_desc">كل مفتاح يشغل خلية متساوية العرض على طريقة Termux؛ التسميات الطويلة تلتف. بدون تمرير جانبي.</string>
+    <string name="settings_toolbar_haptic_feedback">الاهتزاز اللمسي</string>
+    <string name="settings_toolbar_haptic_feedback_desc">اهتزاز خفيف عند النقر على مفاتيح شريط الأدوات. يحترم إعداد الاهتزاز في النظام.</string>
     <string name="settings_terminal_font_title">خط الطرفية</string>
     <string name="settings_terminal_font_default_label">Hack Nerd Font Mono (الافتراضي)</string>
     <string name="settings_terminal_font_custom_fmt">مخصص: %1$s</string>
@@ -296,7 +305,7 @@
     <string name="settings_keyboard_mode_subtitle_custom">مخصص — أعلام EditorInfo التي يختارها المستخدم</string>
     <string name="settings_keyboard_mode_subtitle_secure">آمن — الافتراضي، يكبت التصحيح التلقائي</string>
     <string name="settings_keyboard_mode_secure_label">آمن (الافتراضي)</string>
-    <string name="settings_keyboard_mode_secure_desc">لوحة مفاتيح برمجية حقيقية مع تفعيل أعلام الخصوصية: يُكبت ميكروفون Gboard والتصحيح التلقائي والكتابة بالسحب ومساعدة الكتابة. الأفضل لكتابة كلمات المرور؛ يعمل مع لوحات Bluetooth أيضًا.</string>
+    <string name="settings_keyboard_mode_secure_desc">لوحة مفاتيح برمجية حقيقية مع تفعيل أعلام الخصوصية: يُكبت ميكروفون Gboard والتصحيح التلقائي والكتابة بالسحب ومساعدة الكتابة. الأفضل لكتابة كلمات المرور؛ يعمل مع لوحات Bluetooth أيضًا. تركيب الأحرف الصينية/اليابانية/الكورية معطّل في هذا الوضع. لإدخال CJK، استخدم زر 中 (التركيب) في شريط الأدوات أو الوضع القياسي.</string>
     <string name="settings_keyboard_mode_standard_label">قياسي</string>
     <string name="settings_keyboard_mode_standard_desc">ميزات Gboard الكاملة — الإدخال الصوتي والكتابة بالسحب والتصحيح التلقائي وتنبؤات الكلمات. اختره إذا لم تعمل لوحة المفاتيح البرمجية في الوضع الآمن، أو إذا أردت التصحيح التلقائي.</string>
     <string name="settings_keyboard_mode_raw_label">خام — Bluetooth/USB فقط</string>
@@ -308,6 +317,8 @@
     <string name="settings_ctrl_shift_v_subtitle">Ctrl+Shift+V على لوحة المفاتيح الفيزيائية يلصق من حافظة Android. إيقافه يرسل المفاتيح إلى الصدفة البعيدة.</string>
     <string name="settings_auto_show_keyboard_title">إظهار لوحة المفاتيح عند فتح الطرفية</string>
     <string name="settings_auto_show_keyboard_subtitle">تظهر لوحة مفاتيح النظام تلقائيًا عند فتح جلسة طرفية أو التبديل إليها. أوقفها لإبقائها مخفية في جلسات القراءة فقط؛ لا يزال مفتاح لوحة المفاتيح في شريط الأدوات والنقر المزدوج يظهرانها</string>
+    <string name="settings_default_compose_mode_title">وضع التركيب CJK افتراضيًا</string>
+    <string name="settings_default_compose_mode_subtitle">ابدأ جلسات الطرفية الجديدة في وضع التركيب (中) ليعمل الإدخال الصيني/الياباني/الكوري دون تبديل 中 كل جلسة. مفتاح 中 في شريط الأدوات لا يزال يوقفه لكل جلسة</string>
 
     <!-- Navigation Tabs dialog -->
 
@@ -343,9 +354,9 @@
     <string name="settings_reverse_tunnel_subtitle_set">نفق إلى \"%1$s\" — يبقى عبر تغييرات WiFi وإعادة تشغيل التطبيق</string>
     <string name="settings_reverse_tunnel_subtitle_unset">غير مضبوط — نقطة النهاية قابلة للوصول على الجهاز فقط</string>
     <string name="settings_reverse_tunnel_none">بلا (على الجهاز فقط)</string>
-    <string name="settings_mcp_wireguard_title">الإتاحة عبر نفق WireGuard</string>
-    <string name="settings_mcp_wireguard_subtitle_on">مفعّل — قابل للوصول أيضًا عبر &lt;wg-ip&gt;:8730 على نفق WireGuard النشط</string>
-    <string name="settings_mcp_wireguard_subtitle_off">معطّل — فعّله للوصول إلى نقطة النهاية عبر نفق WireGuard نشط</string>
+    <string name="settings_mcp_wireguard_title">إتاحة عبر نفق Haven</string>
+    <string name="settings_mcp_wireguard_subtitle_on">مُفعّل — يمكن الوصول إليه عبر نفق WireGuard أو Tailscale أو NetBird أو Yggdrasil أو OpenVPN أو AnyConnect المحدد</string>
+    <string name="settings_mcp_wireguard_subtitle_off">مُعطّل — فعّله لتقديم MCP عبر نفق Haven</string>
     <string name="settings_mcp_lan_title">الإتاحة عبر Wi-Fi/LAN</string>
     <string name="settings_mcp_lan_subtitle_on">مفعّل — قابل للوصول أيضًا عبر &lt;device-lan-ip&gt;:8730 على الشبكة المحلية</string>
     <string name="settings_mcp_lan_subtitle_off">معطّل — فعّله للوصول المباشر من جهاز على نفس Wi-Fi/LAN</string>
@@ -509,6 +520,11 @@
     </plurals>
     <string name="settings_hide_nav_bar_in_terminal_title">إخفاء شريط علامات تبويب التطبيق في الطرفية</string>
     <string name="settings_hide_nav_bar_in_terminal_subtitle">يخفي شريط علامات التبويب السفلي لـ Haven في شاشة الطرفية. يبقى شريطا الحالة والتنقل في Android ظاهرين.</string>
+    <string name="settings_shortcut_toolbar_title">شريط الاختصارات</string>
+    <string name="settings_shortcut_toolbar_subtitle">صفوف المفاتيح الإضافية أسفل الطرفية. يخفيها الخيار التلقائي أثناء توصيل لوحة مفاتيح فعلية.</string>
+    <string name="settings_shortcut_toolbar_show">إظهار دائمًا</string>
+    <string name="settings_shortcut_toolbar_auto">تلقائي</string>
+    <string name="settings_shortcut_toolbar_hide">إخفاء دائمًا</string>
     <string name="settings_credential_keystore_broken_title">تخزين بيانات الاعتماد غير متاح</string>
     <string name="settings_credential_keystore_broken_subtitle">فقد مخزن المفاتيح في هذا الجهاز مفتاح بيانات الاعتماد الخاص بـ Haven. لا يمكن قراءة كلمات المرور المحفوظة ولا حفظ كلمات جديدة. اضغط للإصلاح.</string>
     <string name="settings_credential_reset_title">إصلاح تخزين بيانات الاعتماد؟</string>
@@ -568,6 +584,8 @@
     <string name="settings_sudo_prompt_detection_subtitle">عرض الملء التلقائي بالبصمة عند مطالبات [sudo] و doas. تبقى كلمات المرور مشفرة في Android Keystore على هذا الجهاز، وتتطلب فتح القفل بالبصمة في كل مرة، ولا تُكشف أبداً لأدوات AI/MCP.</string>
     <string name="settings_root_files_title">متصفح ملفات الجذر Root (/)</string>
     <string name="settings_root_files_subtitle">إظهار علامة تبويب Root (/) في الملفات تطلب صلاحية su فقط عند فتحها. معطل افتراضياً ومعزول عن أدوات MCP.</string>
+    <string name="settings_root_shell_init_mnt_ns_title">طرفية الجذر: استخدام مساحة أسماء التثبيت لـ init</string>
+    <string name="settings_root_shell_init_mnt_ns_subtitle">الدخول إلى مساحة أسماء التثبيت لـ Android init (PID 1) عبر nsenter -t 1 -m لجلسات Android Shell بصلاحية الجذر. معطل افتراضياً ويعود للوضع العادي إذا تعذّر.</string>
 
     <!-- Offline user guide (#833) -->
     <string name="settings_user_guide_title">دليل المستخدم</string>
@@ -603,4 +621,48 @@
     <string name="settings_mcp_https_p12_imported_toast">تم استيراد شهادة HTTPS المخصصة</string>
     <string name="settings_mcp_https_p12_import_failed_toast">تعذَّر استيراد حزمة PKCS#12: %1$s</string>
     <string name="settings_mcp_https_p12_cleared_toast">تمت العودة إلى شهادة الجذر CA المُنشأة تلقائيًا</string>
+    <string name="settings_update_view_changelog_subtitle">اضغط لقراءة ملاحظات الإصدار أو فتح صفحة الإصدار</string>
+    <string name="settings_update_changelog_dialog_title">الجديد في %1$s</string>
+    <string name="settings_update_changelog_empty">لم تُدرج ملاحظات إصدار مع هذه البنية.</string>
+    <string name="settings_update_open_github_release">فتح صفحة الإصدار</string>
+    <string name="settings_update_fdroid_subtitle">مُثبَّت من F-Droid — اضغط لفتح Haven على F-Droid</string>
+    <string name="settings_about_rolling_release">يُصدر Haven تحديثات متلاحقة فور جاهزية الإصلاحات؛ راجع ملاحظات الإصدار قبل التحديث.</string>
+    <string name="settings_update_download_install">تنزيل وتثبيت</string>
+    <string name="settings_update_downloading_pct">جارٍ التنزيل والتحقق… %1$d%%</string>
+    <string name="settings_update_downloading">جارٍ التنزيل والتحقق…</string>
+    <string name="settings_update_installed_shizuku">ثُبِّت التحديث عبر Shizuku. أعد تشغيل Haven للإكمال.</string>
+    <string name="settings_update_installer_opened">تم تسليم حزمة APK المُتحقَّق منها إلى مثبِّت النظام.</string>
+    <string name="settings_update_install_failed">فشل التحديث: %1$s</string>
+    <string name="settings_mcp_tunnel_url_title">نسخ عنوان MCP للنفق</string>
+    <string name="settings_mcp_tunnel_carrier_title">نفق النقل</string>
+    <string name="settings_mcp_tunnel_carrier_auto">تلقائي (أول نفق نشط)</string>
+    <string name="settings_mcp_tunnel_tls_title">وضع TLS للنفق</string>
+    <string name="settings_mcp_tunnel_tls_auto">تلقائي (HTTP على الشبكات المشفرة طرفاً لطرف، وHTTPS على OpenVPN/AnyConnect)</string>
+    <string name="settings_mcp_tunnel_tls_always">فرض HTTPS (TLS) دائماً</string>
+    <string name="settings_mcp_tunnel_allowlist_title">عناوين IP / CIDR المسموح بها عبر النفق</string>
+    <string name="settings_mcp_tunnel_allowlist_any">أي نظير على النفق المرتبط</string>
+    <string name="settings_mcp_tunnel_allowlist_hint">عناوين IPv4/IPv6 أو بادئات CIDR مفصولة بفواصل (تركه فارغاً يسمح لأي نظير على النفق).</string>
+    <string name="settings_mcp_allow_pairings_title">السماح بإقران عملاء MCP جدد</string>
+    <string name="settings_mcp_allow_pairings_on">مفتوح — يطلب العملاء الجدد الموافقة على الجهاز (واحد في كل مرة)</string>
+    <string name="settings_mcp_allow_pairings_off">مقفل — يتم رفض طلبات الإقران الجديدة؛ تظل الرموز المقترنة فعالة</string>
+    <string name="settings_mutiny_pair_title">إقران سطح مكتب Mutiny</string>
+    <string name="settings_mutiny_pair_subtitle">اتصل بطرفية Mutiny المكتبية عبر نفق Haven أو تحويل SSH لمشاركة الجلسات</string>
+    <string name="settings_mutiny_pairing_wait">بانتظار الموافقة على سطح مكتب Mutiny…</string>
+    <string name="settings_mutiny_revoke">إلغاء إقران Mutiny</string>
+    <string name="settings_mutiny_field_label">اسم النظير</string>
+    <string name="settings_mutiny_field_url">عنوان HTTP MCP لـ Mutiny</string>
+    <string name="settings_mutiny_direct_loopback">اتصال مباشر عبر Loopback / عنوان الشبكة</string>
+    <string name="settings_mutiny_field_token">رمز مشترك مسبقاً (اختياري — اتركه فارغاً للإقران التفاعلي)</string>
+    <string name="settings_mutiny_pair_action">إقران</string>
+    <string name="settings_mutiny_paired_toast">تم الإقران مع Mutiny (%1$s)</string>
+    <string name="settings_ssh_refuse_rsa_title">رفض خوارزميات RSA في SSH افتراضياً</string>
+    <string name="settings_ssh_refuse_rsa_subtitle">منع مفاتيح RSA للمضيف والمستخدم في ملفات SSH ما لم يُستثنَ ذلك لكل اتصال</string>
+    <string name="settings_ssh_require_pq_kex_title">اشتراط تبادل مفاتيح SSH مقاوم للكم افتراضياً</string>
+    <string name="settings_ssh_require_pq_kex_subtitle">اشتراط mlkem768x25519 أو sntrup761x25519 في ملفات SSH ما لم يُستثنَ ذلك لكل اتصال</string>
+    <string name="settings_desktop_scroll_speed_title">سرعة التمرير بإصبعين في سطح المكتب</string>
+    <string name="settings_desktop_scroll_speed_subtitle">%1$.2f× — مدى تحريك التمرير بإصبعين للصفحة البعيدة</string>
+    <string name="settings_desktop_scroll_speed_value">%1$.2f×</string>
+    <string name="settings_desktop_scroll_speed_hint">القيمة الأعلى تمرّر مسافة أكبر في كل سحبة. تنطبق عندما يكون وضع الإصبعين في شريط أدوات سطح المكتب مضبوطًا على التمرير.</string>
+    <string name="settings_desktop_scroll_inertia_title">زخم التمرير في سطح المكتب</string>
+    <string name="settings_desktop_scroll_inertia_subtitle">النقر السريع بإصبعين يواصل التمرير البعيد ثم يتباطأ حتى يتوقف، مثل لوحة لمس الحاسوب المحمول</string>
 </resources>

@@ -159,6 +159,8 @@
     <string name="terminal_details_unavailable">Не удалось прочитать сведения о подключении для этой вкладки.</string>
     <string name="terminal_mouse_requested_but_disabled">Это приложение запрашивает мышь. Включите «Мышь в TUI-приложениях» в Настройках → Терминал.</string>
     <string name="terminal_dictate_unavailable">На этом устройстве нет доступного приложения для голосового ввода</string>
+    <string name="terminal_shortcut_toolbar_show">Показать панель ярлыков</string>
+    <string name="terminal_shortcut_toolbar_hide">Скрыть панель ярлыков</string>
 
     <!-- Inline-image consent (#583) -->
     <string name="terminal_inline_image_title">Встроенное изображение</string>
@@ -184,4 +186,46 @@
     <string name="terminal_split_with_named">Разделить экран с %1$s</string>
     <string name="terminal_unsplit">Закрыть разделение</string>
     <string name="terminal_resize_split_panes">Изменить размер разделённых панелей</string>
+    <string name="terminal_mutiny_open_in">Открыть в Mutiny</string>
+    <string name="terminal_mutiny_present_menu">Показать в Mutiny…</string>
+    <string name="terminal_mutiny_sessions_menu">Сеансы Mutiny…</string>
+    <string name="terminal_mutiny_sessions_title">Сеансы рабочего стола Mutiny</string>
+    <string name="terminal_mutiny_loading">Запрос к Mutiny…</string>
+    <string name="terminal_mutiny_mux_heading">Сеансы мультиплексора (нажмите для подключения по SSH)</string>
+    <string name="terminal_mutiny_panes_heading">Открытые панели Mutiny (нажмите для просмотра и ввода)</string>
+    <string name="terminal_mutiny_input_hint">Введите команду или текст для удалённой панели…</string>
+    <string name="terminal_mutiny_present_title">Показать в Mutiny</string>
+    <string name="terminal_mutiny_present_notice_label">Текст уведомления или URL</string>
+    <string name="terminal_mutiny_present_media_label">Или путь к изображению на компьютере (графика Kitty)</string>
+    <string name="terminal_mutiny_present_send">Отправить</string>
+    <string name="terminal_mutiny_shared_offer">Mutiny (%1$s) использует общую сессию tmux «%2$s»</string>
+    <string name="terminal_mutiny_shared_pair">Связать</string>
+    <string name="terminal_mutiny_shared_dismiss">Скрыть</string>
+    <string name="terminal_mutiny_shared_pairing">Связывание с Mutiny (%1$s)…</string>
+    <string name="terminal_mutiny_shared_paired">Связано с Mutiny (%1$s)</string>
+    <string name="terminal_session_security">Безопасность сессии…</string>
+    <string name="terminal_security_title">Безопасность сессии — %1$s</string>
+    <string name="terminal_security_unavailable">Согласованные алгоритмы SSH недоступны для этой сессии.</string>
+    <string name="terminal_security_pq_badge">Постквантовый гибридный обмен ключами активен</string>
+    <string name="terminal_security_classical_badge">Классический обмен ключами (не постквантовый)</string>
+    <string name="terminal_security_kex">KEX: %1$s</string>
+    <string name="terminal_security_host_key">Ключ хоста: %1$s</string>
+    <string name="terminal_security_legacy_rsa_warning">Внимание: устаревший ключ хоста RSA SHA-1 (ssh-rsa).</string>
+    <string name="terminal_security_rsa_host_note">Сервер использовал ключ хоста RSA; предпочтительнее Ed25519.</string>
+    <string name="terminal_security_cipher">Шифр: %1$s</string>
+    <string name="terminal_security_mac">MAC: %1$s</string>
+    <string name="terminal_security_strict_kex_on">Strict KEX (защита от Terrapin): активно</string>
+    <string name="terminal_security_strict_kex_off">Strict KEX (защита от Terrapin): не согласовано</string>
+    <string name="terminal_security_server_banner">Сервер: %1$s</string>
+    <string name="terminal_security_auditing">Проверка конфигурации SSH на сервере…</string>
+    <string name="terminal_security_audit_failed">Не удалось запросить конфигурацию SSH сервера (канал exec недоступен или истекло время ожидания).</string>
+    <string name="terminal_security_server_check_header">Проверка сервера</string>
+    <string name="terminal_security_server_ed25519_yes">Ключ хоста Ed25519: есть</string>
+    <string name="terminal_security_server_ed25519_no">Ключ хоста Ed25519: отсутствует</string>
+    <string name="terminal_security_server_pq_yes">Постквантовый гибридный KEX: поддерживается</string>
+    <string name="terminal_security_server_pq_no">Постквантовый гибридный KEX: не объявлен</string>
+    <string name="terminal_security_server_rsa_bits">Сервер всё ещё предоставляет ключ хоста RSA-%1$d.</string>
+    <string name="terminal_security_copy_command">Скопировать команду</string>
+    <string name="terminal_security_command_copied">Команда скопирована</string>
+    <string name="terminal_security_check_server">Проверить шифрование сервера</string>
 </resources>

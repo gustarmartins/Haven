@@ -14,6 +14,14 @@ import org.json.JSONObject
  */
 private const val EXEC_SH = "sh -c 'PATH=\"\$PATH:/opt/homebrew/bin:/usr/local/bin:\$HOME/.local/bin:\$HOME/.cargo/bin\"; "
 
+/** Session IDs stay exact when another session shares the same name prefix. */
+val tmuxListWithIdsCommand = "${EXEC_SH}tmux list-sessions -F \"#{session_id} #{session_name}\"'"
+
+fun tmuxKillByIdCommand(id: String): String {
+    require(Regex("""[$][0-9]+""").matches(id))
+    return "${EXEC_SH}tmux kill-session -t \\$id'"
+}
+
 /**
  * Session manager options for wrapping SSH shells in persistent sessions.
  * @param label Display name for logging.
@@ -31,58 +39,122 @@ enum class SessionManager(
 ) {
     NONE("None", null, null),
     TMUX("tmux",
-        { name -> "exec sh -c 'if ! command -v tmux >/dev/null 2>&1; then echo \"Haven: tmux not found. Install it (e.g. apt install tmux) or change session manager in connection settings.\"; else exec tmux new-session -A -s $name \\; set -gq allow-passthrough on \\; set -gq mouse on; fi'" },
+        { name -> val safe = requireSafeMuxName(name); "exec sh -c 'if ! command -v tmux >/dev/null 2>&1; then echo \"Haven: tmux not found. Install it (e.g. apt install tmux) or change session manager in connection settings.\"; else exec tmux new-session -A -s $safe \\; set -gq allow-passthrough on \\; set -gq mouse on; fi'" },
         "${EXEC_SH}tmux ls -F \"#{session_name}\" 2>/dev/null'",
-        { name -> "${EXEC_SH}tmux kill-session -t $name'" },
-        { old, new -> "${EXEC_SH}tmux rename-session -t $old $new'" },
+        { name -> val safe = requireSafeMuxName(name); "${EXEC_SH}tmux kill-session -t $safe'" },
+        { old, new -> val safeOld = requireSafeMuxName(old); val safeNew = requireSafeMuxName(new); "${EXEC_SH}tmux rename-session -t $safeOld $safeNew'" },
     ),
     ZELLIJ("zellij",
-        { name -> "exec sh -c 'if ! command -v zellij >/dev/null 2>&1; then echo \"Haven: zellij not found. See https://zellij.dev/documentation/installation or change session manager in connection settings.\"; else exec zellij attach $name --create; fi'" },
+        { name -> val safe = requireSafeMuxName(name); "exec sh -c 'if ! command -v zellij >/dev/null 2>&1; then echo \"Haven: zellij not found. See https://zellij.dev/documentation/installation or change session manager in connection settings.\"; else exec zellij attach $safe --create; fi'" },
         "${EXEC_SH}zellij ls 2>/dev/null'",
-        { name -> "${EXEC_SH}zellij kill-session $name 2>/dev/null; zellij delete-session $name 2>/dev/null'" },
-        { old, new -> "${EXEC_SH}zellij delete-session $new 2>/dev/null; zellij --session $old action rename-session $new'" },
+        { name -> val safe = requireSafeMuxName(name); "${EXEC_SH}zellij kill-session $safe 2>/dev/null; zellij delete-session $safe 2>/dev/null'" },
+        { old, new -> val safeOld = requireSafeMuxName(old); val safeNew = requireSafeMuxName(new); "${EXEC_SH}zellij delete-session $safeNew 2>/dev/null; zellij --session $safeOld action rename-session $safeNew'" },
     ),
     SCREEN("screen",
-        { name -> "exec sh -c 'if ! command -v screen >/dev/null 2>&1; then echo \"Haven: screen not found. Install it (e.g. apt install screen) or change session manager in connection settings.\"; else exec screen -dRR $name; fi'" },
+        { name -> val safe = requireSafeMuxName(name); "exec sh -c 'if ! command -v screen >/dev/null 2>&1; then echo \"Haven: screen not found. Install it (e.g. apt install screen) or change session manager in connection settings.\"; else exec screen -dRR $safe; fi'" },
         "${EXEC_SH}screen -ls 2>/dev/null'",
-        { name -> "${EXEC_SH}screen -S $name -X quit'" },
-        { old, new -> "${EXEC_SH}screen -S $old -X sessionname $new'" },
+        { name -> val safe = requireSafeMuxName(name); "${EXEC_SH}screen -S $safe -X quit'" },
+        { old, new -> val safeOld = requireSafeMuxName(old); val safeNew = requireSafeMuxName(new); "${EXEC_SH}screen -S $safeOld -X sessionname $safeNew'" },
     ),
     BYOBU("byobu",
-        { name -> "exec sh -c 'if ! command -v byobu >/dev/null 2>&1; then echo \"Haven: byobu not found. Install it (e.g. apt install byobu) or change session manager in connection settings.\"; else exec byobu new-session -A -s $name \\; set -gq mouse on; fi'" },
+        { name -> val safe = requireSafeMuxName(name); "exec sh -c 'if ! command -v byobu >/dev/null 2>&1; then echo \"Haven: byobu not found. Install it (e.g. apt install byobu) or change session manager in connection settings.\"; else exec byobu new-session -A -s $safe \\; set -gq mouse on; fi'" },
         "${EXEC_SH}byobu ls -F \"#{session_name}\" 2>/dev/null'",
-        { name -> "${EXEC_SH}byobu kill-session -t $name'" },
-        { old, new -> "${EXEC_SH}byobu rename-session -t $old $new'" },
+        { name -> val safe = requireSafeMuxName(name); "${EXEC_SH}byobu kill-session -t $safe'" },
+        { old, new -> val safeOld = requireSafeMuxName(old); val safeNew = requireSafeMuxName(new); "${EXEC_SH}byobu rename-session -t $safeOld $safeNew'" },
     ),
     HERDR("herdr",
-        { name -> "exec sh -c 'if ! command -v herdr >/dev/null 2>&1; then echo \"Haven: Herdr not found. See https://herdr.dev or change session manager in connection settings.\"; else exec herdr --session $name; fi'" },
+        { name -> val safe = requireSafeMuxName(name); "exec sh -c 'if ! command -v herdr >/dev/null 2>&1; then echo \"Haven: Herdr not found. See https://herdr.dev or change session manager in connection settings.\"; else exec herdr --session $safe; fi'" },
         "${EXEC_SH}herdr session list --json 2>/dev/null'",
-        { name -> "${EXEC_SH}herdr session stop $name --json >/dev/null 2>&1 || true; herdr session delete $name --json >/dev/null 2>&1'" },
+        { name -> val safe = requireSafeMuxName(name); "${EXEC_SH}herdr session stop $safe --json >/dev/null 2>&1 || true; herdr session delete $safe --json >/dev/null 2>&1'" },
     ),
     // psmux's CLI differs from tmux twice: `ls` prints "NAME: N windows
     // (created ...)" unless asked for -F, and `rename-session` takes only the
     // new name and acts on the current session, so no target-based rename.
     PSMUX("psmux",
-        { name -> "exec sh -c 'if ! command -v psmux >/dev/null 2>&1; then echo \"Haven: psmux not found. See https://github.com/psmux/psmux or change session manager in connection settings.\"; else exec psmux attach -t $name || exec psmux new-session -s $name; fi'" },
+        { name -> val safe = requireSafeMuxName(name); "exec sh -c 'if ! command -v psmux >/dev/null 2>&1; then echo \"Haven: psmux not found. See https://github.com/psmux/psmux or change session manager in connection settings.\"; else exec psmux attach -t $safe || exec psmux new-session -s $safe; fi'" },
         "${EXEC_SH}psmux ls -F \"#{session_name}\" 2>/dev/null'",
-        { name -> "${EXEC_SH}psmux kill-session -t $name'" },
+        { name -> val safe = requireSafeMuxName(name); "${EXEC_SH}psmux kill-session -t $safe'" },
     ),
     RMUX("rmux",
-        { name -> "exec sh -c 'PATH=\"\$PATH:\$HOME/.local/bin:\$HOME/.cargo/bin\"; if ! command -v rmux >/dev/null 2>&1; then echo \"Haven: rmux not found. See https://github.com/Helvesec/rmux or change session manager in connection settings.\"; else exec rmux new-session -A -s $name \\; set -gq allow-passthrough on \\; set -gq mouse on; fi'" },
+        { name -> val safe = requireSafeMuxName(name); "exec sh -c 'PATH=\"\$PATH:\$HOME/.local/bin:\$HOME/.cargo/bin\"; if ! command -v rmux >/dev/null 2>&1; then echo \"Haven: rmux not found. See https://github.com/Helvesec/rmux or change session manager in connection settings.\"; else exec rmux new-session -A -s $safe \\; set -gq allow-passthrough on \\; set -gq mouse on; fi'" },
         "${EXEC_SH}rmux ls -F \"#{session_name}\" 2>/dev/null'",
-        { name -> "${EXEC_SH}rmux kill-session -t $name'" },
-        { old, new -> "${EXEC_SH}rmux rename-session -t $old $new'" },
+        { name -> val safe = requireSafeMuxName(name); "${EXEC_SH}rmux kill-session -t $safe'" },
+        { old, new -> val safeOld = requireSafeMuxName(old); val safeNew = requireSafeMuxName(new); "${EXEC_SH}rmux rename-session -t $safeOld $safeNew'" },
     );
 
+    /**
+     * Attach-or-create command for [platform]'s shell. Windows-native managers
+     * (Herdr, psmux) get cmd / PowerShell syntax there; everything else keeps
+     * the POSIX template, which is also what [RemotePlatform.UNKNOWN] uses.
+     */
+    fun startCommand(name: String, platform: RemotePlatform): String? = when (platform) {
+        RemotePlatform.WINDOWS_CMD -> when (this) {
+            // cmd has no `command -v`; `where /q` sets ERRORLEVEL instead.
+            // The echo text must stay free of parentheses (they close the
+            // `if (…)` block).
+            HERDR -> "where /q herdr & if errorlevel 1 (echo Haven: Herdr not found. See https://herdr.dev or change session manager in connection settings.) else herdr --session $name"
+            PSMUX -> "where /q psmux & if errorlevel 1 (echo Haven: psmux not found. See https://github.com/psmux/psmux or change session manager in connection settings.) else psmux attach -t $name || psmux new-session -s $name"
+            else -> command?.invoke(name)
+        }
+        RemotePlatform.WINDOWS_POWERSHELL -> when (this) {
+            HERDR -> "if (Get-Command herdr -ErrorAction SilentlyContinue) { herdr --session $name } else { echo 'Haven: Herdr not found. See https://herdr.dev or change session manager in connection settings.' }"
+            // Windows PowerShell 5.1 has no `||`; branch on $LASTEXITCODE.
+            PSMUX -> "if (Get-Command psmux -ErrorAction SilentlyContinue) { psmux attach -t $name; if (\$LASTEXITCODE -ne 0) { psmux new-session -s $name } } else { echo 'Haven: psmux not found. See https://github.com/psmux/psmux or change session manager in connection settings.' }"
+            else -> command?.invoke(name)
+        }
+        else -> command?.invoke(name)
+    }
+
+    /**
+     * Session list command for [platform]. On Windows the exec channel runs
+     * through the same cmd / PowerShell as the login, so the POSIX
+     * `sh -c '…'` wrapper fails there even when the manager is installed.
+     */
+    fun listCommandFor(platform: RemotePlatform): String? = when {
+        platform == RemotePlatform.WINDOWS_CMD && this == HERDR -> "herdr session list --json 2>nul"
+        platform == RemotePlatform.WINDOWS_POWERSHELL && this == HERDR -> "herdr session list --json 2>\$null"
+        platform == RemotePlatform.WINDOWS_CMD && this == PSMUX -> "psmux ls -F \"#{session_name}\" 2>nul"
+        platform == RemotePlatform.WINDOWS_POWERSHELL && this == PSMUX -> "psmux ls -F '#{session_name}' 2>\$null"
+        else -> listCommand
+    }
+
+    /** Kill/delete command for [platform]; see [listCommandFor]. */
+    fun killCommandFor(name: String, platform: RemotePlatform): String? = when {
+        platform == RemotePlatform.WINDOWS_CMD && this == HERDR ->
+            "herdr session stop $name --json >nul 2>&1 & herdr session delete $name --json >nul 2>&1"
+        platform == RemotePlatform.WINDOWS_POWERSHELL && this == HERDR ->
+            "herdr session stop $name --json *> \$null; herdr session delete $name --json *> \$null"
+        platform.isWindowsShell && this == PSMUX -> "psmux kill-session -t $name"
+        else -> killCommand?.invoke(name)
+    }
+
     companion object {
+        /** Strict portable mux session name: starts with alnum/underscore (never '-' option injection), max 64 chars. */
+        private val SAFE_MUX_NAME = Regex("""^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$""")
+
+        fun isSafeMuxName(name: String): Boolean = SAFE_MUX_NAME.matches(name)
+
+        /** Rejects shell metacharacters, whitespace, empty/overlong values, and leading hyphens before shell interpolation. */
+        fun requireSafeMuxName(name: String): String {
+            require(SAFE_MUX_NAME.matches(name)) {
+                "Invalid multiplexer session name (must match [A-Za-z0-9_][A-Za-z0-9_-]{0,63})"
+            }
+            return name
+        }
+
         /**
          * Sanitize a raw label for use as a tmux/screen/zellij session name.
          * No '.' or ':' — tmux treats them as session:window.pane separators,
          * so an auto-name derived from user@host with an IP host
          * ("user-10.0.0.5") fails to attach and the exec'd shell closes (#358).
+         * Strips leading hyphens to prevent CLI option injection (`--force`).
          */
-        fun sanitizeSessionName(name: String): String =
-            name.replace(Regex("[^A-Za-z0-9_-]"), "-")
+        fun sanitizeSessionName(name: String): String {
+            val cleaned = name.replace(Regex("[^A-Za-z0-9_-]"), "-")
+                .trimStart('-')
+                .take(64)
+            return cleaned.ifEmpty { "haven" }
+        }
 
         /** Strip ANSI escape sequences (colors, bold, etc.) from a string. */
         private val ANSI_REGEX = Regex("\\x1B\\[[0-9;]*[a-zA-Z]")

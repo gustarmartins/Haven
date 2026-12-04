@@ -18,9 +18,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rdp_transport::{
-    ClipboardCallback, FrameCallback, RdpClient, RdpConfig, SessionCallback,
-};
+    use rdp_transport::{
+        ClipboardCallback, FrameCallback, RdpAudioMode, RdpClient, RdpConfig, SessionCallback,
+    };
 
 struct StderrFrameCb {
     frames: AtomicU64,
@@ -126,6 +126,15 @@ fn main() -> ExitCode {
         // dropped (no Avc420Decoder registered); capture-only.
         avc_enabled: std::env::var("HAVEN_RDP_AVC").is_ok(),
         keyboard_layout: 0,
+        enable_clipboard: true,
+        audio_mode: RdpAudioMode::Disabled,
+        shared_folder_name: None,
+        enable_location: false,
+        enable_camera: false,
+        enable_microphone: false,
+        use_kerberos: std::env::var("RDP_KERBEROS").map(|v| v == "1").unwrap_or(false),
+        kdc_url: std::env::var("RDP_KDC_URL").ok().filter(|s| !s.trim().is_empty()),
+        server_name: std::env::var("RDP_SERVER_NAME").ok().filter(|s| !s.trim().is_empty()),
     };
 
     let client = Arc::new(RdpClient::new(config));

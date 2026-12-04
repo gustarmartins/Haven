@@ -34,10 +34,10 @@
     <!-- Connections screen -->
     <string name="connections_title">Conexões</string>
     <string name="connections_add">Adicionar conexão</string>
-    <string name="connections_quick_connect_placeholder">user@host ou host:port</string>
+    <string name="connections_filter_or_connect_placeholder">Filtrar, ou user@host</string>
     <string name="connections_quick_connect_button">Conectar</string>
     <string name="connections_quick_connect_error">Use o formato: user@host ou user@host:port</string>
-    <string name="connections_filter_placeholder">Filtrar conexões\u2026</string>
+    <string name="connections_connect_directly">Conectar a %1$s</string>
     <string name="connections_filter_clear">Limpar filtro</string>
     <string name="connections_reorder">Reordenar</string>
 
@@ -223,6 +223,7 @@
     <string name="connections_action_tunnels">Tunnels</string>
     <string name="connections_action_reauthenticate">Re-authenticate</string>
     <string name="connections_action_cancel_oauth">Cancel OAuth</string>
+    <string name="connections_storage_connect_timeout">Tempo limite da conexão de armazenamento esgotado — veja Configurações → Registro de conexões</string>
 
     <string name="connections_hostkey_verify_hint">Verifique se esta impressão digital corresponde à chave do servidor antes de confiar.</string>
     <string name="connections_hostkey_changed_title">Chave de host alterada</string>
@@ -335,6 +336,8 @@
     <string name="connection_address_family_auto">Automático</string>
     <string name="connection_address_family_ipv4_only">Apenas IPv4</string>
     <string name="connection_address_family_ipv6_only">Apenas IPv6</string>
+    <string name="connection_address_family_ipv6_preferred">IPv6 preferido</string>
+    <string name="connection_address_family_ipv4_preferred">IPv4 preferido</string>
     <string name="connection_address_family_ipv4_hint">Ignora registros AAAA e conecta via IPv4. Útil quando o DNS retorna IPv6 mas a rede não consegue roteá-lo.</string>
     <string name="connection_address_family_ipv6_hint">Ignora registros A e conecta via IPv6. Útil em redes apenas IPv6 onde o NAT de IPv4 está quebrado.</string>
     <string name="connections_field_bind_address">Endereço local de ligação</string>
@@ -387,6 +390,10 @@
     <string name="connections_helper_vnc_auth">Deixe o usuário em branco para o VncAuth clássico (senha de 8 caracteres). Preencha o usuário para VeNCrypt (wayvnc, TigerVNC) — suporta senhas mais longas e criptografia TLS. Para o Compartilhamento de Tela do macOS, informe o nome e a senha da sua conta do macOS para compartilhar sua própria área de trabalho.</string>
     <string name="connections_helper_rdp_host_via_ssh">Onde o servidor RDP é acessível a partir do servidor SSH — normalmente 127.0.0.1 se forem a mesma máquina.</string>
     <string name="connections_helper_rdp_nla">Ativado por padrão. Desative se o servidor rejeitar a NLA do Haven (algumas configurações do Windows Server 2025 — o servidor precisa ter \"Require NLA\" desativado para conectar apenas via SSL).</string>
+    <string name="connections_toggle_rdp_kerberos">Usar autenticação Kerberos</string>
+    <string name="connections_helper_rdp_kerberos">Autenticar via Kerberos dentro do NLA (SPNEGO). Use o nome de host (FQDN) do servidor, não um endereço IP.</string>
+    <string name="connections_field_rdp_kdc_optional">Servidor KDC (opcional)</string>
+    <string name="connections_helper_rdp_kdc">Deixe em branco para descobrir via _kerberos._tcp.&lt;realm&gt; DNS SRV. Informe host, host:port ou tcp://host:88 para substituir.</string>
     <string name="connections_action_manage_tunnels">Gerenciar túneis…</string>
     <string name="connections_helper_cloudflare_routing">Roteamento através de um conector do Cloudflare Tunnel. O host acima é usado como nome de host do túnel; a porta não se aplica (o conector decide o destino SSH upstream).</string>
     <string name="connections_vnc_depth_24">Cor de 24 bits (melhor qualidade)</string>
@@ -611,6 +618,10 @@
     <string name="connections_helper_forward_pulseaudio">Inicia a ponte PulseAudio do telefone, encaminha a porta remota 14713 para a porta local 4713 e exporta PULSE_SERVER=tcp:127.0.0.1:14713 no shell SSH.</string>
     <string name="connections_toggle_persist_rediscovered_host">Salvar endereço LAN redescoberto</string>
     <string name="connections_helper_persist_rediscovered_host">Atualiza o perfil quando uma máquina local apresenta a mesma chave de host SSH em um novo endereço IPv4. Desative para conectar no endereço redescoberto apenas nessa sessão e manter o host configurado (ex.: um IP do WireGuard).</string>
+    <string name="connections_toggle_legacy_host_key_fallback">Tentar novamente com chave de host ssh-rsa antiga</string>
+    <string name="connections_helper_legacy_host_key_fallback">Quando um servidor oferece apenas a chave de host ssh-rsa (SHA-1) antiga, a conexão é repetida uma vez com esse algoritmo anexado. Os algoritmos modernos continuam sendo tentados primeiro, então servidores que os suportam não são afetados. Desative para falhar em vez de enfraquecer o handshake.</string>
+    <string name="connections_toggle_netbird_ssh_jwt">Login SSH do NetBird (JWT)</string>
+    <string name="connections_helper_netbird_ssh_jwt">Para servidores SSH do NetBird que exigem login: autentique-se com sua identidade NetBird em um navegador e use o token resultante como senha SSH. Aplica-se apenas quando esta conexão usa um túnel NetBird.</string>
     <string name="connections_field_saved_password">Senha salva (SSH / sudo)</string>
     <string name="connections_helper_saved_password">Opcional. Criptografada no Android Keystore e usada para login SSH por senha e preenchimento biométrico de sudo no terminal.</string>
     <string name="connections_auth_banner_title">Autenticação SSH</string>
@@ -624,4 +635,40 @@
     <string name="connections_local_mode_android">Android</string>
     <string name="connections_local_mode_shizuku">Shizuku</string>
     <string name="connections_local_shell_shizuku_desc">Executa um shell privilegiado do Android (/system/bin/sh) via Shizuku (ADB uid 2000 ou root). Requer o Shizuku em execução e autorizado.</string>
+    <string name="connections_field_rdp_audio">Reprodução de som</string>
+    <string name="connections_rdp_audio_device">Reproduzir neste dispositivo</string>
+    <string name="connections_rdp_audio_remote">Reproduzir no PC remoto</string>
+    <string name="connections_rdp_audio_disabled">Nunca</string>
+    <string name="connections_toggle_rdp_clipboard">Compartilhar área de transferência</string>
+    <string name="connections_helper_rdp_clipboard">Desativado por padrão. Ativa a sincronização bidirecional de texto da área de transferência entre este dispositivo e a sessão remota.</string>
+    <string name="connections_field_rdp_shared_folder">Pasta compartilhada</string>
+    <string name="connections_rdp_shared_folder_none">Nenhuma</string>
+    <string name="connections_button_choose_folder">Escolher pasta</string>
+    <string name="connections_helper_rdp_shared_folder">Desativado por padrão. Expõe uma pasta escolhida ao PC remoto como uma unidade redirecionada.</string>
+    <string name="connections_toggle_rdp_location">Compartilhar localização</string>
+    <string name="connections_helper_rdp_location">Desativado por padrão. Encaminha a localização GNSS/de rede do dispositivo para a sessão remota.</string>
+    <string name="connections_toggle_rdp_camera">Compartilhar câmera</string>
+    <string name="connections_helper_rdp_camera">Desativado por padrão. Expõe as câmeras do dispositivo à sessão remota para captura de vídeo.</string>
+    <string name="connections_toggle_rdp_microphone">Compartilhar microfone</string>
+    <string name="connections_helper_rdp_microphone">Desativado por padrão. Transmite o áudio do microfone do dispositivo para a sessão remota.</string>
+    <string name="connections_toggle_local_shell_root">Iniciar como root (su)</string>
+    <string name="connections_helper_local_shell_root">Desativado por padrão. Abre um shell root interativo via su ao iniciar o Android Shell.</string>
+    <string name="connections_field_local_working_dir">Diretório inicial</string>
+    <string name="connections_helper_local_working_dir">Diretório inicial opcional (por exemplo / ou /sdcard). Deixe em branco para usar o diretório padrão do app.</string>
+    <string name="connections_toggle_ssh_keepalive">Keepalive SSH</string>
+    <string name="connections_helper_ssh_keepalive">Envia mensagens periódicas de keepalive SSH para evitar que sessões ociosas sejam encerradas por roteadores NAT ou firewalls.</string>
+    <string name="connections_field_ssh_keepalive_interval">Intervalo de keepalive (segundos)</string>
+    <string name="connections_helper_ssh_keepalive_interval">Deixe em branco para o padrão de 15 segundos ou defina um intervalo em segundos (como 60 ou 1).</string>
+    <string name="connections_toggle_local_color_prompt">Prompt colorido</string>
+    <string name="connections_helper_local_color_prompt">Exibe um prompt colorido do mksh com usuário, host, diretório e código de saída diferente de zero.</string>
+    <string name="connections_field_local_custom_ps1">Prompt personalizado (PS1)</string>
+    <string name="connections_helper_local_custom_ps1">PS1 opcional para mksh. Deixe em branco para o prompt padrão ou colorido; ~/.mkshrc é carregado por último.</string>
+    <string name="connections_field_local_shell_command">Executável do shell</string>
+    <string name="connections_helper_local_shell_command">Caminho ou nome opcional do binário do shell (como /data/local/tmp/bin/zsh). Usa /system/bin/sh se não for encontrado.</string>
+    <string name="connections_hostkey_weak_warning">Aviso: este servidor apresentou uma chave de host fraca. Prefira Ed25519 no servidor.</string>
+    <string name="connections_hostkey_rsa2048_warning">Nota: chave de host RSA-2048 — considere habilitar uma chave Ed25519 neste servidor.</string>
+    <string name="connections_toggle_refuse_rsa">Recusar algoritmos RSA</string>
+    <string name="connections_helper_refuse_rsa">Bloqueia chaves de host e de usuário RSA nesta conexão (apenas Ed25519 / ECDSA).</string>
+    <string name="connections_toggle_require_pq_kex">Exigir KEX pós-quântico</string>
+    <string name="connections_helper_require_pq_kex">Falha o handshake se o servidor não negociar mlkem768x25519 ou sntrup761x25519.</string>
 </resources>

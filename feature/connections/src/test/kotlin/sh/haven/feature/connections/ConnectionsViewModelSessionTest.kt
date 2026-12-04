@@ -10,6 +10,7 @@ import io.mockk.slot
 import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
@@ -17,6 +18,7 @@ import sh.haven.core.data.db.entities.ConnectionProfile
 import sh.haven.core.data.db.entities.SshKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -455,7 +457,7 @@ class ConnectionsViewModelSessionTest {
         every { sshSessionManager.registerSession("jump", any(), any(), any()) } returns "jump-sess"
         coEvery { tunnelResolver.havenProxy(jp) } returns jumpTunnel
         val jumpClient = mockk<sh.haven.core.ssh.SshConnection>(relaxed = true)
-        coEvery { jumpClient.connect(any(), any(), any(), any(), any(), any(), any(), any()) } returns null
+        coEvery { jumpClient.connect(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns null
         viewModel.jumpClientFactory = { jumpClient }
 
         val (sessionId, reused) = viewModel.connectJumpHost("jump", password = "")
@@ -466,10 +468,47 @@ class ConnectionsViewModelSessionTest {
         // The gate: the dial must carry the jump profile's tunnel proxy.
         // Reverting the fix (no proxy= argument) fails this with proxy=null.
         coVerify(exactly = 1) {
-            jumpClient.connect(any(), any(), proxy = jumpTunnel, any(), any(), any(), any(), any())
+            jumpClient.connect(any(), any(), proxy = jumpTunnel, any(), any(), any(), any(), any(), any())
         }
         // And the reconnect path re-resolves it, same contract as the direct path.
         verify { sshSessionManager.setReconnectProxyProvider("jump-sess", any()) }
+    }
+
+    @Test
+    fun `a jump profile with SPA configured sends its SPA packet before dialing`() = runTest {
+        val jp = jumpProfile("PASSWORD").copy(
+            host = "router.example",
+            sshPassword = "pw",
+            spaKey = "0123456789abcdef",
+            spaAccessSpec = "tcp/22",
+            spaPort = 62201,
+        )
+        every { sshSessionManager.getSessionsForProfile("jump") } returns emptyList()
+        coEvery { repository.getById("jump") } returns jp
+        every { sshSessionManager.registerSession("jump", any(), any(), any()) } returns "jump-sess"
+        coEvery { spaSender.send(any(), any()) } returns
+            SpaResult(packetLen = 152, totalDurationMs = 50, error = null)
+        val jumpClient = mockk<sh.haven.core.ssh.SshConnection>(relaxed = true)
+        coEvery {
+            jumpClient.connect(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            val preConnect = arg<(suspend () -> Unit)?>(6)
+            preConnect?.invoke()
+            null
+        }
+        viewModel.jumpClientFactory = { jumpClient }
+
+        val (sessionId, reused) = viewModel.connectJumpHost("jump", password = "")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("jump-sess", sessionId)
+        assertFalse("expected a newly opened jump session, not a reuse", reused)
+        coVerify(exactly = 1) {
+            spaSender.send(
+                "router.example",
+                match { it.accessSpec == "tcp/22" && it.spaPort == 62201 },
+            )
+        }
     }
 
     private fun skKey() = SshKey(
@@ -1059,7 +1098,7 @@ class ConnectionsViewModelSessionTest {
 
     private fun failingJumpClient() = mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
         coEvery {
-            it.connect(any(), any(), any(), any(), any(), any(), any(), any())
+            it.connect(any(), any(), any(), any(), any(), any(), any(), any(), any())
         } throws com.jcraft.jsch.JSchException("Auth fail for methods 'password'")
     }
 
@@ -1144,7 +1183,7 @@ class ConnectionsViewModelSessionTest {
         every { sshSessionManager.registerSession("target", any(), any()) } returns "t-sess"
         val jumpClient = mockk<sh.haven.core.ssh.SshConnection>(relaxed = true)
         coEvery {
-            jumpClient.connect(any(), any(), any(), any(), any(), any(), any(), any())
+            jumpClient.connect(any(), any(), any(), any(), any(), any(), any(), any(), any())
         } throws com.jcraft.jsch.JSchException("failed to connect to /10.0.0.1 (port 2222) after 1000ms: ConnectException (No route to host)")
 
         viewModel.jumpClientFactory = { jumpClient }
@@ -1218,7 +1257,7 @@ class ConnectionsViewModelSessionTest {
         every { sshSessionManager.registerSession("target", any(), any()) } returns "t-sess"
         val jumpClient = mockk<sh.haven.core.ssh.SshConnection>(relaxed = true)
         coEvery {
-            jumpClient.connect(any(), any(), any(), any(), any(), any(), any(), any())
+            jumpClient.connect(any(), any(), any(), any(), any(), any(), any(), any(), any())
         } throws com.jcraft.jsch.JSchException("Incorrect passphrase provided.")
         viewModel.jumpClientFactory = { jumpClient }
 
@@ -1249,7 +1288,7 @@ class ConnectionsViewModelSessionTest {
         val jumpClient = mockk<sh.haven.core.ssh.SshConnection>(relaxed = true)
         val dialedConfig = slot<sh.haven.core.ssh.ConnectionConfig>()
         coEvery {
-            jumpClient.connect(capture(dialedConfig), any(), any(), any(), any(), any(), any(), any())
+            jumpClient.connect(capture(dialedConfig), any(), any(), any(), any(), any(), any(), any(), any())
         } throws com.jcraft.jsch.JSchException("Auth fail for methods 'password'")
         viewModel.jumpClientFactory = { jumpClient }
 
@@ -1297,7 +1336,7 @@ class ConnectionsViewModelSessionTest {
             sh.haven.core.ssh.ShellOutcome.Ready("eph-sess")
         viewModel.clientFactory = { _ ->
             mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
-                coEvery { it.connect(any(), any(), any(), any(), any(), any(), any(), any()) } returns null
+                coEvery { it.connect(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns null
             }
         }
 
@@ -1333,7 +1372,7 @@ class ConnectionsViewModelSessionTest {
         every { sshSessionManager.registerSession("eph-2", any(), any()) } returns "eph-sess"
         viewModel.clientFactory = { _ ->
             mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
-                coEvery { it.connect(any(), any(), any(), any(), any(), any(), any(), any()) } throws
+                coEvery { it.connect(any(), any(), any(), any(), any(), any(), any(), any(), any()) } throws
                     com.jcraft.jsch.JSchException("Auth fail for methods 'password'")
             }
         }
@@ -1435,7 +1474,7 @@ class ConnectionsViewModelSessionTest {
             sh.haven.core.ssh.ShellOutcome.Ready("recon-sess")
         viewModel.clientFactory = { _ ->
             mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
-                coEvery { it.connect(any(), any(), any(), any(), any(), any(), any(), any()) } returns null
+                coEvery { it.connect(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns null
             }
         }
 
@@ -1480,7 +1519,7 @@ class ConnectionsViewModelSessionTest {
             sh.haven.core.ssh.ShellOutcome.Ready("key-any-sess")
         viewModel.clientFactory = { _ ->
             mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
-                coEvery { it.connect(capture(configSlot), any(), any(), any(), any(), any(), any(), any()) } returns null
+                coEvery { it.connect(capture(configSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns null
             }
         }
 
@@ -1559,7 +1598,7 @@ class ConnectionsViewModelSessionTest {
         viewModel.clientFactory = { _ ->
             mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
                 coEvery {
-                    it.connect(any(), any(), any(), capture(prompterSlot), any(), any(), any(), any())
+                    it.connect(any(), any(), any(), capture(prompterSlot), any(), any(), any(), any(), any())
                 } coAnswers {
                     prompterSlot.captured.onBanner("root@100.64.0.10:22", bannerText)
                     bannerDelivered.countDown()
@@ -1612,7 +1651,7 @@ class ConnectionsViewModelSessionTest {
                 disconnectCalled.countDown()
             }
             coEvery {
-                it.connect(any(), any(), any(), capture(prompterSlot), any(), any(), any(), any())
+                it.connect(any(), any(), any(), capture(prompterSlot), any(), any(), any(), any(), any())
             } coAnswers {
                 prompterSlot.captured.onBanner(
                     "root@100.64.0.10:22",
@@ -1791,6 +1830,59 @@ class ConnectionsViewModelSessionTest {
     }
 
     @Test
+    fun `prepareQuickConnect with ssh -D and -N applies ephemeral SOCKS5 forward without shell or saving`() = runTest {
+        val ephemeral = viewModel.prepareQuickConnect("ssh -D 1080 -N alice@proxy.example.com -p 2222")
+        org.junit.Assert.assertNotNull(ephemeral)
+        assertTrue(ephemeral!!.ephemeral)
+        assertTrue(ephemeral.tunnelOnly)
+        assertEquals("alice", ephemeral.username)
+        assertEquals("proxy.example.com", ephemeral.host)
+        assertEquals(2222, ephemeral.port)
+
+        every { sshSessionManager.registerSession(ephemeral.id, any(), any()) } returns "qc-socks-sess"
+        every { sshSessionManager.isClientShared("qc-socks-sess") } returns false
+        every { sshSessionManager.getSession("qc-socks-sess") } returns null
+        every { sshSessionManager.getConnectionConfigForProfile(ephemeral.id) } returns null
+        every { sshSessionManager.applyPortForwards(eq("qc-socks-sess"), any()) } returns true
+        every { preferencesRepository.mcpTunnelEndpointProfileId } returns flowOf(null)
+        coEvery { portForwardRepository.getEnabledForProfile(ephemeral.id) } returns emptyList()
+        viewModel.clientFactory = { _ ->
+            mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
+                coEvery { it.connect(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns null
+            }
+        }
+
+        viewModel.connect(ephemeral, password = "secret", rememberPassword = null)
+        val deadline = System.currentTimeMillis() + 10_000
+        var connectedUpdated = false
+        while (!connectedUpdated && viewModel.error.value == null && System.currentTimeMillis() < deadline) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(20)
+            connectedUpdated = runCatching {
+                verify {
+                    sshSessionManager.updateStatus(
+                        "qc-socks-sess",
+                        SshSessionManager.SessionState.Status.CONNECTED,
+                    )
+                }
+                true
+            }.getOrDefault(false)
+        }
+
+        assertNull("error was: ${viewModel.error.value}", viewModel.error.value)
+        assertNull("tunnelOnly (-N) quick connect must not navigate to terminal", viewModel.navigateToTerminal.value)
+        coVerify(exactly = 0) { sshSessionManager.openShellAndAwaitReady(any(), any(), any()) }
+        val fwdSlot = slot<List<SshSessionManager.PortForwardInfo>>()
+        verify(exactly = 1) { sshSessionManager.applyPortForwards(eq("qc-socks-sess"), capture(fwdSlot)) }
+        assertEquals(1, fwdSlot.captured.size)
+        val fwd = fwdSlot.captured.single()
+        assertEquals(SshSessionManager.PortForwardType.DYNAMIC, fwd.type)
+        assertEquals("127.0.0.1", fwd.bindAddress)
+        assertEquals(1080, fwd.bindPort)
+        coVerify(exactly = 0) { repository.save(any()) }
+    }
+
+    @Test
     fun `glkvm profile without stored password prompts instead of dialling empty passwd and remembers when requested`() = runTest {
         val glkvm = ConnectionProfile(
             id = "glkvm-1",
@@ -1820,5 +1912,265 @@ class ConnectionsViewModelSessionTest {
         coVerify {
             repository.save(match { it.id == "glkvm-1" && it.glkvmPassword == "s3cr3t!" })
         }
+    }
+
+    /**
+     * #839: on a stored-token refresh the connect blocks inside
+     * connectSession with no OAuth future, so the manager cancel is a
+     * no-op and connectRclone's finally has not run. Cancel must still
+     * drop the UI wait state, or the spinner stays up ("ignores me").
+     */
+    @Test
+    fun `cancelPendingOAuth clears the spinner on the stored-token refresh path`() = runTest {
+        val profile = ConnectionProfile(
+            id = "rc1",
+            label = "My Drive",
+            host = "",
+            username = "",
+            connectionType = "RCLONE",
+            rcloneRemoteName = "gdrive",
+            rcloneProvider = "drive",
+        )
+        every { rcloneSessionManager.getSessionsForProfile("rc1") } returns emptyList()
+        every { rcloneSessionManager.registerSession(any(), any()) } returns "sess1"
+        // Block like a slow token refresh + root listing; no OAuth future exists.
+        every { rcloneSessionManager.connectSession(any(), any(), any()) } answers {
+            java.util.concurrent.CountDownLatch(1).await()
+        }
+
+        viewModel.connect(profile, password = "")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("rc1", viewModel.connectingProfileId.value)
+
+        viewModel.cancelPendingOAuth(profile)
+        assertNull("Cancel must stop the spinner even with no OAuth future", viewModel.connectingProfileId.value)
+    }
+
+    @Test
+    fun `cancelPendingOAuth forwards to the manager when a session exists`() = runTest {
+        val profile = ConnectionProfile(
+            id = "rc1",
+            label = "My Drive",
+            host = "",
+            username = "",
+            connectionType = "RCLONE",
+            rcloneRemoteName = "gdrive",
+            rcloneProvider = "drive",
+        )
+        every { rcloneSessionManager.getSessionsForProfile("rc1") } returns listOf(
+            sh.haven.core.rclone.RcloneSessionManager.SessionState(
+                sessionId = "sess1",
+                profileId = "rc1",
+                label = "My Drive",
+                status = sh.haven.core.rclone.RcloneSessionManager.SessionState.Status.CONNECTING,
+            ),
+        )
+        every { rcloneSessionManager.registerSession(any(), any()) } returns "sess1"
+        every { rcloneSessionManager.connectSession(any(), any(), any()) } answers {
+            java.util.concurrent.CountDownLatch(1).await()
+        }
+
+        viewModel.connect(profile, password = "")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("rc1", viewModel.connectingProfileId.value)
+
+        viewModel.cancelPendingOAuth(profile)
+        verify { rcloneSessionManager.cancelPendingOAuth("sess1") }
+        assertNull(viewModel.connectingProfileId.value)
+    }
+
+    /** #839: storage connects get the OAuth-length leash, not the SSH 20s. */
+    @Test
+    fun `connect safety net gives rclone five minutes and everything else twenty seconds`() {
+        assertEquals(300_000L, connectSafetyNetDelayMs(isRclone = true))
+        assertEquals(20_000L, connectSafetyNetDelayMs(isRclone = false))
+    }
+
+    /** #892: multi-factor [Key, Totp] saves password from KeyboardInteractiveDialog and reuses it on next connect. */
+    @Test
+    fun `keyboard-interactive password prompt offers Remember password and saves sshPassword onto profile`() = runTest {
+        val profile = ConnectionProfile(
+            id = "p-3fa", label = "bastion", host = "10.0.0.5", username = "alice",
+            connectionType = "SSH",
+            authType = ConnectionProfile.AuthType.KEY,
+            authMethods = "KEY\nTOTP",
+            remoteCommand = "true",
+        )
+        coEvery { sshKeyRepository.getAllDecryptedDetailed() } returns DecryptedKeys(
+            keys = listOf(
+                SshKey(
+                    id = "k-haven", label = "haven", keyType = "ssh-ed25519",
+                    privateKeyBytes = ByteArray(64), publicKeyOpenSsh = "ssh-ed25519 A",
+                    fingerprintSha256 = "SHA256:haven",
+                ),
+            ),
+            declined = emptyList(),
+        )
+        val savedProfiles = mutableListOf<ConnectionProfile>()
+        coEvery { repository.save(capture(savedProfiles)) } returns Unit
+        every { sshSessionManager.registerSession("p-3fa", any(), any()) } returns "3fa-sess"
+        every { sshSessionManager.isClientShared(any()) } returns true
+        every { sshSessionManager.getSession(any()) } returns null
+        every { sshSessionManager.getConnectionConfigForProfile(any()) } returns null
+        coEvery { sshSessionManager.openShellAndAwaitReady(any(), any(), any()) } returns
+            sh.haven.core.ssh.ShellOutcome.Ready("3fa-sess")
+
+        var seenOtpCanRemember: Boolean? = null
+        var seenPwCanRemember: Boolean? = null
+        viewModel.clientFactory = { _ ->
+            mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also { conn ->
+                coEvery { conn.connect(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                    val prompter = arg<sh.haven.core.ssh.KeyboardInteractivePrompter?>(3)!!
+                    kotlinx.coroutines.coroutineScope {
+                        // 1. OTP prompt ("One-time password:") MUST NOT offer Remember password.
+                        val otpDeferred = async {
+                            prompter.prompt(
+                                sh.haven.core.ssh.KeyboardInteractiveChallenge(
+                                    destination = "alice@10.0.0.5:22",
+                                    name = "PAM OATH",
+                                    instruction = "",
+                                    prompts = listOf(
+                                        sh.haven.core.ssh.KeyboardInteractiveChallenge.Prompt("One-time password: ", echo = false),
+                                    ),
+                                ),
+                            )
+                        }
+                        val deadline1 = System.currentTimeMillis() + 5_000
+                        while (viewModel.keyboardInteractiveAuth.value == null && System.currentTimeMillis() < deadline1) {
+                            Thread.sleep(10)
+                        }
+                        seenOtpCanRemember = viewModel.keyboardInteractiveAuth.value?.canRememberPassword
+                        viewModel.submitKeyboardInteractiveResponses(listOf("424242"), rememberPassword = true)
+                        otpDeferred.await()
+
+                        // 2. Login password prompt ("Password:") MUST offer Remember password and persist it.
+                        val pwDeferred = async {
+                            prompter.prompt(
+                                sh.haven.core.ssh.KeyboardInteractiveChallenge(
+                                    destination = "alice@10.0.0.5:22",
+                                    name = "",
+                                    instruction = "",
+                                    prompts = listOf(
+                                        sh.haven.core.ssh.KeyboardInteractiveChallenge.Prompt("Password: ", echo = false),
+                                    ),
+                                ),
+                            )
+                        }
+                        val deadline2 = System.currentTimeMillis() + 5_000
+                        while (viewModel.keyboardInteractiveAuth.value == null && System.currentTimeMillis() < deadline2) {
+                            Thread.sleep(10)
+                        }
+                        seenPwCanRemember = viewModel.keyboardInteractiveAuth.value?.canRememberPassword
+                        viewModel.submitKeyboardInteractiveResponses(listOf("server-login-pw"), rememberPassword = true)
+                        pwDeferred.await()
+                    }
+                    null
+                }
+            }
+        }
+
+        viewModel.connectWithKey(profile)
+        val deadline = System.currentTimeMillis() + 10_000
+        while (savedProfiles.isEmpty() && System.currentTimeMillis() < deadline) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(20)
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("OTP prompt must not offer Remember password", false, seenOtpCanRemember)
+        assertEquals("Password prompt must offer Remember password", true, seenPwCanRemember)
+        assertTrue("profile must be saved with remembered sshPassword", savedProfiles.any { it.sshPassword == "server-login-pw" })
+
+        // 3. Subsequent connect on [KEY, TOTP] with saved sshPassword automatically includes Password("server-login-pw").
+        val savedProfile = savedProfiles.last { it.sshPassword == "server-login-pw" }
+        val secondConfigSlot = slot<ConnectionConfig>()
+        viewModel.clientFactory = { _ ->
+            mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also {
+                coEvery { it.connect(capture(secondConfigSlot), any(), any(), any(), any(), any(), any(), any(), any()) } returns null
+            }
+        }
+        viewModel.connectWithKey(savedProfile)
+        val deadline3 = System.currentTimeMillis() + 10_000
+        while (!secondConfigSlot.isCaptured && System.currentTimeMillis() < deadline3) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(20)
+        }
+        assertTrue("second connect must call client.connect", secondConfigSlot.isCaptured)
+        val auth = secondConfigSlot.captured.authMethod
+        assertTrue("expected Multi(PrivateKeys, Password) for KEY,TOTP with saved sshPassword, got $auth", auth is ConnectionConfig.AuthMethod.Multi)
+        val multi = auth as ConnectionConfig.AuthMethod.Multi
+        val pwLeaf = multi.methods.filterIsInstance<ConnectionConfig.AuthMethod.Password>().singleOrNull()
+        assertNotNull("saved sshPassword must be included in Multi auth chain", pwLeaf)
+        assertEquals("server-login-pw", String(pwLeaf!!.password))
+    }
+
+    @Test
+    fun `keyboard-interactive remembered password survives initial connect with rememberPassword=false`() = runTest {
+        val profile = ConnectionProfile(
+            id = "p-mfa-initial", label = "mfa-host", host = "10.0.0.6", username = "alice",
+            connectionType = "SSH",
+            authType = ConnectionProfile.AuthType.PASSWORD,
+            authMethods = "PASSWORD\nKEYBOARD_INTERACTIVE",
+            remoteCommand = "true",
+        )
+        val savedProfiles = mutableListOf<ConnectionProfile>()
+        coEvery { repository.save(capture(savedProfiles)) } returns Unit
+        every { sshSessionManager.registerSession("p-mfa-initial", any(), any()) } returns "mfa-sess"
+        every { sshSessionManager.isClientShared(any()) } returns true
+        every { sshSessionManager.getSession(any()) } returns null
+        every { sshSessionManager.getConnectionConfigForProfile(any()) } returns null
+        coEvery { sshSessionManager.openShellAndAwaitReady(any(), any(), any()) } returns
+            sh.haven.core.ssh.ShellOutcome.Ready("mfa-sess")
+
+        viewModel.clientFactory = { _ ->
+            mockk<sh.haven.core.ssh.SshConnection>(relaxed = true).also { conn ->
+                coEvery { conn.connect(any(), any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                    val prompter = arg<sh.haven.core.ssh.KeyboardInteractivePrompter?>(3)!!
+                    kotlinx.coroutines.coroutineScope {
+                        val pwDeferred = async {
+                            prompter.prompt(
+                                sh.haven.core.ssh.KeyboardInteractiveChallenge(
+                                    destination = "alice@10.0.0.6:22",
+                                    name = "",
+                                    instruction = "",
+                                    prompts = listOf(
+                                        sh.haven.core.ssh.KeyboardInteractiveChallenge.Prompt("Password: ", echo = false),
+                                    ),
+                                ),
+                            )
+                        }
+                        val deadline = System.currentTimeMillis() + 5_000
+                        while (viewModel.keyboardInteractiveAuth.value == null && System.currentTimeMillis() < deadline) {
+                            Thread.sleep(10)
+                        }
+                        viewModel.submitKeyboardInteractiveResponses(listOf("ki-remembered-pw"), rememberPassword = true)
+                        pwDeferred.await()
+                    }
+                    null
+                }
+            }
+        }
+
+        // Initial password dialog had rememberPassword=false, then KI dialog checked rememberPassword=true.
+        viewModel.connectSsh(
+            profile = profile,
+            password = "initial-not-remembered",
+            keyOnly = false,
+            rememberPassword = false,
+        )
+        val deadline = System.currentTimeMillis() + 10_000
+        while (savedProfiles.isEmpty() && System.currentTimeMillis() < deadline) {
+            testDispatcher.scheduler.advanceUntilIdle()
+            Thread.sleep(20)
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+        Thread.sleep(50)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            "Outer rememberPassword=false must not erase the password just remembered via KeyboardInteractiveDialog",
+            "ki-remembered-pw",
+            savedProfiles.last().sshPassword,
+        )
     }
 }

@@ -41,9 +41,9 @@ Tools are grouped into sections by what they touch, and each tool is collapsed �
 expand one for its description and arguments. The tag after each name is its
 consent level:
 
-- **asks every call** — side-effectful or sensitive; a consent sheet describing the specific action on every call (80 tools).
-- **asks once per session** — reversible actions and screen-reading; prompts the first time each session, then proceeds (70 tools).
-- **no per-call prompt** — read-only queries and tap-equivalent UI actions; still behind the endpoint being enabled and the client paired (94 tools).
+- **asks every call** — side-effectful or sensitive; a consent sheet describing the specific action on every call (85 tools).
+- **asks once per session** — reversible actions and screen-reading; prompts the first time each session, then proceeds (73 tools).
+- **no per-call prompt** — read-only queries and tap-equivalent UI actions; still behind the endpoint being enabled and the client paired (99 tools).
 
 ## Sections
 
@@ -54,10 +54,11 @@ consent level:
 - [**Files, media & clipboard**](#sec-files) — 23 tools
 - [**Cloud storage (rclone)**](#sec-rclone) — 15 tools
 - [**Email**](#sec-email) — 15 tools
-- [**Linux guest (proot) & desktops**](#sec-linux) — 55 tools
-- [**Networking — tunnels & port forwarding**](#sec-networking) — 14 tools
+- [**Linux guest (proot) & desktops**](#sec-linux) — 59 tools
+- [**Networking — tunnels, port forwarding & egress**](#sec-networking) — 16 tools
+- [**Desktop terminal peering (Mutiny)**](#sec-mutiny) — 6 tools
 - [**USB & host-device brokers**](#sec-usb) — 21 tools
-- [**Security — SSH keys, host keys, TOTP & age**](#sec-security) — 17 tools
+- [**Security — SSH keys, host keys, TOTP & age**](#sec-security) — 18 tools
 - [**Agent ↔ you (attention & self-drive)**](#sec-agent-you) — 13 tools
 - [**Agent endpoint, device & diagnostics**](#sec-agent-endpoint) — 17 tools
 
@@ -238,7 +239,12 @@ Create a saved connection profile. Supports connectionType=SSH, SMB, VNC, RDP, S
 - `ignoreSavedKeys` (boolean) — SSH-family only: when true, authenticate with password (and keyboard-interactive) only — saved keystore keys are never offered to the server. Lets a profile target a password-only server without the auto-key-offer suppressing the password prompt (#121). Default false.
 - `keyId` (string) — SSH only: id of a saved SSH key (from list_ssh_keys) to authenticate with. Mutually optional with password.
 - `keyboardLayout` (string) — RDP/SPICE only (#606): keyboard layout tag matching the guest OS layout (e.g. "en-US", "en-GB", "de-DE", "de-CH", "fr-FR", "fr-BE", "fr-CH", "es-ES", "es-419", "it-IT", "pt-PT", "pt-BR", "sv-SE", "pl-PL"). Omit for device locale.
+- `localColorPrompt` (boolean) — LOCAL/ANDROID_SHELL only (#897): enable a colored mksh prompt showing user@host, working directory, and last non-zero exit code. Default false.
+- `localCustomPs1` (string) — LOCAL/ANDROID_SHELL only (#897): custom PS1 string for mksh (overrides localColorPrompt unless ~/.mkshrc sets PS1).
+- `localShellCommand` (string) — LOCAL/ANDROID_SHELL only (#897): custom shell executable path (e.g. "/data/local/tmp/bin/zsh"), falling back to /system/bin/sh -l if missing.
 - `localShellMode` (string) — LOCAL only (#837): "PROOT" (default), "ANDROID_SHELL", or "SHIZUKU".
+- `localShellRoot` (boolean) — LOCAL/ANDROID_SHELL only (#894): opt-in root shell via `su`. Default false.
+- `localWorkingDir` (string) — LOCAL/ANDROID_SHELL only (#894): initial working directory (e.g. "/"). Omit for the default app home directory.
 - `openaiPathPrefix` (string) — OPENAI only: optional path prefix inserted before /v1 (e.g. "/api" for CLIProxyAPI).
 - `password` (string) — Password (stored). Optional for SSH if a key is used; some VNC/SMB setups allow guest.
 - `port` (integer) — TCP port. Defaults: SSH 22, SMB 445, VNC 5900, RDP 3389, SPICE 5900, GLKVM 443. Type-specific vncPort/rdpPort/spicePort/glkvmPort override this.
@@ -256,6 +262,7 @@ Create a saved connection profile. Supports connectionType=SSH, SMB, VNC, RDP, S
 - `reticulumNetworkName` (string) — RETICULUM only: IFAC network name, when the gateway is authenticated. Optional.
 - `reticulumPassphrase` (string) — RETICULUM only: IFAC passphrase that goes with reticulumNetworkName. Optional, stored.
 - `reticulumPort` (integer) — RETICULUM only: port for reticulumHost. Default 37428, the shared-instance port. A TCP gateway is usually 4242.
+- `serverAliveIntervalSeconds` (integer) — SSH only (#895): keepalive interval in seconds (`ServerAliveInterval`). 0 disables keepalives; omit to keep Haven's 15-second default.
 - `smbDomain` (string) — AD/workgroup domain (SMB). Optional.
 - `smbShare` (string) — Share name (SMB). Required when connectionType=SMB.
 - `spicePassword` (string) — SPICE only: ticket/password (stored). Optional — omit for an unticketed server.
@@ -380,7 +387,12 @@ Edit fields on an existing connection profile (load → change → save). Pass p
 - `keyId` (string) — SSH only: id of a saved key (list_ssh_keys). Empty string clears.
 - `keyboardLayout` (string) — RDP/SPICE only (#606): keyboard layout tag (e.g. "es-ES", "en-US", "de-DE", "fr-FR"). Empty string clears (reverts to device locale).
 - `label` (string) — New user-facing label.
+- `localColorPrompt` (boolean) — LOCAL/ANDROID_SHELL only (#897): enable colored mksh prompt.
+- `localCustomPs1` (string) — LOCAL/ANDROID_SHELL only (#897): custom PS1 string (empty string clears).
+- `localShellCommand` (string) — LOCAL/ANDROID_SHELL only (#897): custom shell executable path (empty string clears back to /system/bin/sh).
 - `localShellMode` (string) — LOCAL only (#837): "PROOT", "ANDROID_SHELL", or "SHIZUKU".
+- `localShellRoot` (boolean) — LOCAL/ANDROID_SHELL only (#894): opt-in root shell via `su`.
+- `localWorkingDir` (string) — LOCAL/ANDROID_SHELL only (#894): initial working directory (e.g. "/"; empty string clears back to default).
 - `moshServerCommand` (string) — Mosh only: override the command Haven runs over SSH to start mosh-server (default 'mosh-server new -s -c 256 …'). It must print a 'MOSH CONNECT <port> <key>' line, which Haven parses to find the session — so a wrapper can point Haven at a different port (e.g. scripts/mosh-fault-rig.py bootstrap, which puts a fault-injecting relay in front). Empty string restores the default.
 - `openaiPathPrefix` (string) — OPENAI only: path prefix inserted before /v1 (e.g. "/api"). Empty string clears.
 - `password` (string) — New password (stored encrypted). Mapped to the profile's transport (SSH/VNC/RDP/SMB). Pass an empty string to clear it.
@@ -391,6 +403,7 @@ Edit fields on an existing connection profile (load → change → save). Pass p
 - `rdpSshProfileId` (string) — RDP only: SSH profile id to tunnel through. Empty string clears.
 - `remoteCommand` (string) — SSH only (#436): run this command via an SSH exec request instead of a login shell (e.g. 'tmux new -A -s work'). Empty string clears (back to the normal shell).
 - `requestPty` (boolean) — SSH only (#436): allocate a PTY for remoteCommand (tmux needs one). Ignored when remoteCommand is empty.
+- `serverAliveIntervalSeconds` (integer) — SSH only (#895): keepalive interval in seconds (`ServerAliveInterval`). 0 disables keepalives; -1 clears any override back to Haven's 15-second default.
 - `smbSshForward` (boolean) — SMB only: tunnel through a saved SSH profile (set smbSshProfileId).
 - `smbSshProfileId` (string) — SMB only: SSH profile id to tunnel through. Empty string clears.
 - `spiceSshForward` (boolean) — SPICE only: tunnel through a saved SSH profile (set spiceSshProfileId).
@@ -530,7 +543,7 @@ Return the current text-selection state for an active terminal session: { active
 <details markdown="1">
 <summary><code>list_sessions</code> · no per-call prompt</summary>
 
-List currently registered sessions across all transports (ssh, mosh, et, reticulum, rdp, smb, local, mail, openai, and Bluetooth/BLE/USB serial) with sessionId, profileId, label, status (connecting, connected, reconnecting, disconnected, error), transport, and isAgentRepl — a screen heuristic (Claude Code TUI chrome in the bottom lines) marking which terminal session is an agent REPL, so a conversation peer can be picked without guessing; null when the session has no attached terminal tab. SSH sessions additionally include sessionManager, chosenSessionName (the stable tmux/zellij identity that survives reconnects), channel state, jump-session linkage, and active port forwards.
+List currently registered sessions across all transports (ssh, mosh, et, reticulum, rdp, smb, local, mail, openai, and Bluetooth/BLE/USB serial) with sessionId, profileId, label, status (connecting, connected, reconnecting, disconnected, error), transport, and isAgentRepl — a screen heuristic (Claude Code TUI chrome in the bottom lines) marking which terminal session is an agent REPL, so a conversation peer can be picked without guessing; null when the session has no attached terminal tab. SSH sessions additionally include sessionManager, chosenSessionName (the stable tmux/zellij identity that survives reconnects), channel state, jump-session linkage, active port forwards, and negotiatedCrypto (kexAlgorithm, isPostQuantumKex, hostKeyAlgorithm, isRsaHostKey, cipherC2s/S2c, strictKex).
 
 </details>
 
@@ -1291,7 +1304,7 @@ Send a plain-text email from a connected EMAIL profile. Pass profileId (from lis
 
 <a id="sec-linux"></a>
 
-## Linux guest (proot) & desktops (55)
+## Linux guest (proot) & desktops (59)
 
 The on-device Linux distros, their desktop environments and windows, guest services, the audio bridge, and guest-file access.
 
@@ -1317,7 +1330,7 @@ Capture a screenshot of a running desktop (deId) and return it INLINE as an imag
 <details markdown="1">
 <summary><code>capture_desktop_tab</code> · asks once per session</summary>
 
-Capture what a remote-desktop VIEWER tab (RDP, VNC, SPICE, or GLKVM) is actually rendering, INLINE as an image — the framebuffer the user sees, with the server cursor composited on top at the tracked pointer position. This is distinct from capture_desktop, which screenshots an in-guest X11/VNC desktop; this one captures the RDP/VNC/SPICE client viewer (e.g. to verify colours and the cursor against a remote Windows/Linux server). Optionally pass regionX/regionY/regionWidth/regionHeight to crop to a specific region of interest. Pass profileId to pick a tab (from list_desktop_sessions); omit it when exactly one desktop tab is open. Returns the image plus { profileId, protocol, width, height, imageWidth, imageHeight, region?, hasCursor, cursorWidth?, cursorHeight?, hotspotX?, hotspotY?, pointerX?, pointerY?, format }.
+Capture what a remote-desktop VIEWER tab (RDP, VNC, SPICE, or GLKVM) is actually rendering, INLINE as an image — the framebuffer the user sees, with the server cursor composited on top at the tracked pointer position. This is distinct from capture_desktop, which screenshots an in-guest X11/VNC desktop; this one captures the RDP/VNC/SPICE client viewer (e.g. to verify colours and the cursor against a remote Windows/Linux server). Optionally pass regionX/regionY/regionWidth/regionHeight to crop to a specific region of interest. Pass profileId to pick a tab (from list_desktop_sessions); omit it when exactly one desktop tab is open. Returns the image plus { profileId, protocol, width, height, imageWidth, imageHeight, region?, hasCursor, cursorWidth?, cursorHeight?, hotspotX?, hotspotY?, pointerX?, pointerY?, pointerIsLastSent?, jiggler?, hidInactivityS?, format }. pointerIsLastSent=true (GLKVM) means pointerX/Y is the last position Haven sent and the KVM mouse jiggler may have drifted it; jiggler reports the wobble {enabled,active,interval,schedule}; hidInactivityS (upstream PiKVM only, null on the GL fork) is seconds since any HID input.
 
 - `forceRefresh` (boolean) — For poll-based protocols (GLKVM), force a fresh snapshot pull even if no input occurred since the last frame. Default false.
 - `format` (string) — "jpeg" (default, smaller) or "png" (lossless, larger).
@@ -1392,6 +1405,16 @@ Export a proot distro's full rootfs directly from the Android host filesystem to
 </details>
 
 <details markdown="1">
+<summary><code>export_guest_recipes</code> · no per-call prompt</summary>
+
+Export Haven's GuestRecipeManifest JSON (`schemaVersion: 1`) for built-in and/or imported packs and service presets (#891), suitable for seeding or validating a standalone community recipe repository.
+
+- `includeBuiltIn` (boolean) — Include compiled-in GuestAppCatalog and GuestServiceCatalog entries. Default true.
+- `includeImported` (boolean) — Include user-imported custom entries. Default true.
+
+</details>
+
+<details markdown="1">
 <summary><code>get_audio_bridge_status</code> · no per-call prompt</summary>
 
 Proot audio bridge status: state (STOPPED/STARTING/RUNNING/ERROR), loopback PCM port, bytesStreamed so far, and any error. Read-only — a quick way to confirm guest audio is actually flowing.
@@ -1447,6 +1470,19 @@ Import or restore a rootfs tarball as a distro (#284, #793) — "bring your own 
 </details>
 
 <details markdown="1">
+<summary><code>import_guest_recipes</code> · asks every call</summary>
+
+Import, remove, or clear community Guest App Pack and Guest Service Preset recipes (#891). Supply `json` (manifest JSON text) or `url` (`https://` manifest URL, optionally pinned by `sha256`), or pass `removeId` / `clear:true` to remove imported recipes. Every recipe is validated (schemaVersion 1, safe package tokens, rootfs-relative verify binaries, https + 64-hex sha256 on assets, no shadowing of built-in ids) before persistence.
+
+- `clear` (boolean) — If true, remove all imported custom recipes.
+- `json` (string) — Raw GuestRecipeManifest JSON string to validate and import.
+- `removeId` (string) — Remove a single previously imported pack or service recipe by id.
+- `sha256` (string) — Optional 64-char hex SHA-256 pin verified against the fetched `url` manifest bytes.
+- `url` (string) — HTTPS URL to a GuestRecipeManifest JSON file (max 1 MiB).
+
+</details>
+
+<details markdown="1">
 <summary><code>import_system_vm_image</code> · asks every call</summary>
 
 Import a bootable disk image as a system VM (#326, #829). `source` is an http(s) URL or an on-device file path; it is downloaded/copied then normalised to qcow2 via `qemu-img convert` (raw/qcow2/vdi/vmdk in, qcow2 out) under the app cache. Provide a `label`; `id` defaults to a slug of the label. Optional `sha256` is verified against the SOURCE bytes. `arch` records which CPU the image is for (`x86_64` or `aarch64`). Optional `gpuMode` (`std`, `virgl`, `venus`), `uefi` (OVMF pflash on x86_64), and `tpm2` (`swtpm` TPM 2.0) record default boot settings; pass `windows11=true` as shorthand for `gpuMode=venus`, `uefi=true`, `tpm2=true`. Synchronous: returns { id, label, sizeBytes, arch, gpuMode, uefi, tpm2 } when the converted image is ready. Then boot it with start_system_vm.
@@ -1466,7 +1502,7 @@ Import a bootable disk image as a system VM (#326, #829). `source` is an http(s)
 <details markdown="1">
 <summary><code>inspect_desktop_tab</code> · asks once per session</summary>
 
-Run RapidOCR + a 2D k-d tree spatial index over a remote-desktop VIEWER tab (VNC, RDP, SPICE, or GLKVM) in full framebuffer pixel coordinates (matching tap_desktop_tab). Uses perceptual tile-grid caching to ignore HDMI/JPEG noise and GLKVM hardware mouse-wobbler motion outside text boxes, plus per-line crop caching so partial screen updates only re-recognize changed lines. Pass regionX/regionY/regionWidth/regionHeight to restrict OCR to a region of interest while keeping coordinates in full-framebuffer space. Supports five query modes: (1) mode="at" (or pass x and y): coordinate k-d tree lookup returning containing elements and k nearest neighbors; (2) mode="find" (or pass query): text search (substring or exact=true, optionally restricted to minX..maxX / minY..maxY and ranked by nearX/nearY); (3) mode="lines": compact flat list of detected lines [{id, text, score, bbox, center}] without per-word repetition; (4) mode="diff": returns only addedLines, removedLines, and unchangedLineCount compared to the previous inspection on this tab; (5) mode="tree" (default when no query or x/y given): full blocks -> lines -> words hierarchy.
+Run RapidOCR + a 2D k-d tree spatial index over a remote-desktop VIEWER tab (VNC, RDP, SPICE, or GLKVM) in full framebuffer pixel coordinates (matching tap_desktop_tab). Uses perceptual tile-grid caching to ignore HDMI/JPEG noise and GLKVM mouse-wobbler motion outside text boxes (the wobble-ignore is gated on the KVM jiggler being active, so real tiny changes are not dropped when it is off), plus per-line crop caching so partial screen updates only re-recognize changed lines. Also returns pointerIsLastSent, jiggler state, and hidInactivityS (upstream PiKVM) to help tell wobble apart from a human or a real UI change. Pass regionX/regionY/regionWidth/regionHeight to restrict OCR to a region of interest while keeping coordinates in full-framebuffer space. Supports five query modes: (1) mode="at" (or pass x and y): coordinate k-d tree lookup returning containing elements and k nearest neighbors; (2) mode="find" (or pass query): text search (substring or exact=true, optionally restricted to minX..maxX / minY..maxY and ranked by nearX/nearY); (3) mode="lines": compact flat list of detected lines [{id, text, score, bbox, center}] without per-word repetition; (4) mode="diff": returns only addedLines, removedLines, and unchangedLineCount compared to the previous inspection on this tab; (5) mode="tree" (default when no query or x/y given): full blocks -> lines -> words hierarchy.
 
 - `exact` (boolean) — Require exact normalized text equality for query instead of substring match. Default false.
 - `forceRefresh` (boolean) — Force a fresh RapidOCR pass even if the framebuffer perceptually matches the cached index. Default false.
@@ -1503,7 +1539,7 @@ Single rich read of the proot subsystem: active distro id, every Distro (id, lab
 <details markdown="1">
 <summary><code>install_app_pack</code> · asks once per session</summary>
 
-Install a curated guest-app pack (from list_app_packs) into the ACTIVE distro: package install via the distro's package manager, idempotent config drops, optional pinned-asset downloads, then — app-side — a verify-binary check, app-window def registration (so the app appears in Installed Apps / present_app-launchable), and audio-bridge start if the pack needs it. Long-running (a package install): returns { jobId, status: "running" } immediately; poll by calling again with that jobId — the response carries accumulated output and, once finished, the exitCode (0 = installed AND registered; non-zero = a phase failed, see output tail). Requires an installed active distro whose family the pack supports.
+Install a curated or imported guest-app pack (from list_app_packs) into the ACTIVE distro: package install via the distro's package manager, idempotent config drops, optional pinned-asset downloads, optional postInstallScript execution, then — app-side — a verify-binary check, app-window def registration (so the app appears in Installed Apps / present_app-launchable), and audio-bridge start if the pack needs it. Long-running (a package install): returns { jobId, status: "running" } immediately; poll by calling again with that jobId — the response carries accumulated output and, once finished, the exitCode (0 = installed AND registered; non-zero = a phase failed, see output tail). Requires an installed active distro whose family the pack supports.
 
 - `id` (string) — Pack id from list_app_packs (e.g. "qmmp"). Required unless polling via jobId.
 - `includeAssets` (boolean) — Also fetch the pack's optional pinned assets (skins, sample content). Default true.
@@ -1531,6 +1567,17 @@ Set the given distro as active and trigger installRootfs(). Returns immediately;
 </details>
 
 <details markdown="1">
+<summary><code>install_service_preset</code> · asks once per session</summary>
+
+Install and start a guest service preset (from list_service_presets) in the ACTIVE distro: installs distro packages, writes idempotent config stanzas, downloads sha256-pinned assets, runs postInstallScript, verifies the daemon binary, registers the supervised service in GuestServiceManager, and starts it on loopback. Long-running: returns { jobId, status: "running" }; poll with jobId.
+
+- `id` (string) — Service preset id from list_service_presets (e.g. "mariadb"). Required unless polling via jobId.
+- `includeAssets` (boolean) — Fetch sha256-pinned service assets when declared. Default true.
+- `jobId` (string) — Poll a previously started service-preset install job.
+
+</details>
+
+<details markdown="1">
 <summary><code>launch_app_in_desktop</code> · asks once per session</summary>
 
 Launch a GUI application into a RUNNING desktop (deId). X11/VNC desktops get DISPLAY/XAUTHORITY; nested-Wayland desktops (Sway/Hyprland/niri/cage) get XDG_RUNTIME_DIR/WAYLAND_DISPLAY. The software-GL fallback (LIBGL_ALWAYS_SOFTWARE=1, GALLIUM_DRIVER=llvmpipe) is exported either way, so GPU-less GL apps like KiCad/eeschema don't crash their canvas. Optionally waits for the app's window to appear and returns its windowId — pass that to capture_desktop to screenshot just that window (window-wait/windowId need enumeration: X11 and Sway; on other nested-Wayland compositors the app still launches but no windowId is returned). The app keeps running after this returns. For looking at saved design FILES prefer view_file (headless, no desktop needed); use this when you need the live interactive app.
@@ -1545,7 +1592,7 @@ Launch a GUI application into a RUNNING desktop (deId). X11/VNC desktops get DIS
 <details markdown="1">
 <summary><code>list_app_packs</code> · no per-call prompt</summary>
 
-List the curated guest-app installer packs (#470) — one-tap recipes that collate everything a working cage/app-window app needs: guest packages per package family, config drops that fix silent-failure defaults (e.g. qmmp's ALSA-in-proot output), the audio-bridge requirement, the app-window def to register, and optional sha256-pinned assets (e.g. Winamp skins). Each entry reports whether it's compatible with the ACTIVE distro's family, whether it looks installed there (verify binary present), whether its app window is already registered, and which families are device-verified. Read-only; install with install_app_pack.
+List curated and imported guest-app installer packs (#470, #891) — one-tap recipes that collate guest packages per package family, PRoot config drops, audio-bridge flags, app-window registration, architecture filters, and sha256-pinned assets. Each entry reports source (builtin/imported), compatibleWithActive, installedOnActive, appWindowRegistered, and verifiedFamilies. Read-only; install with install_app_pack.
 
 </details>
 
@@ -1590,6 +1637,13 @@ List the GUI applications installed in the active proot guest, discovered from i
 <summary><code>list_guest_services</code> · no per-call prompt</summary>
 
 List guest services registered on the active distro with their live state (STOPPED/STARTING/RUNNING/ERROR), command, port, autostart flag, and last error/output tail. Read-only.
+
+</details>
+
+<details markdown="1">
+<summary><code>list_service_presets</code> · no per-call prompt</summary>
+
+List curated and imported guest background service presets (#734, #891), such as MariaDB or community loopback daemons. Reports id, label, port, source (builtin/imported), supported families/arches, compatibleWithActive, installedOnActive, and registeredOnActive. Install with install_service_preset.
 
 </details>
 
@@ -1908,9 +1962,9 @@ Write a file into the ACTIVE proot guest. Supply `content` (UTF-8 text); for bin
 
 <a id="sec-networking"></a>
 
-## Networking — tunnels & port forwarding (14)
+## Networking — tunnels, port forwarding & egress (16)
 
-SSH tunnels, port forwards, the serial↔TCP bridge, and the port-knock / single-packet-auth gates.
+SSH tunnels, port forwards, the serial↔TCP bridge, the port-knock / single-packet-auth gates, and the controlled internet-egress consent gate.
 
 <details markdown="1">
 <summary><code>add_port_forward</code> · asks once per session</summary>
@@ -1939,10 +1993,10 @@ Expose a live serial terminal session (BTSERIAL / BLESERIAL / USBSERIAL — sess
 <details markdown="1">
 <summary><code>create_tunnel</code> · asks every call</summary>
 
-Add a new WireGuard, Tailscale, NetBird, OpenVPN, AnyConnect, or Cloudflare Tunnel config. WIREGUARD: pass `configText` (wg-quick INI body). TAILSCALE: pass `tailscaleAuthKey` (and optional `tailscaleControlUrl` for Headscale). NETBIRD: pass `netbirdSetupKey` (and optional `netbirdManagementUrl` for a self-hosted management server, `netbirdRosenpass` for peers requiring post-quantum Rosenpass key exchange). OPENVPN: pass `ovpnConfigText` (a full .ovpn profile); optional `ovpnUsername`/`ovpnPassword` when the profile uses auth-user-pass without inline credentials. ANYCONNECT (Cisco AnyConnect or ocserv): pass `anyconnectServer` and `anyconnectUsername`, usually `anyconnectPassword`; optional `anyconnectGroup`, a second factor via `anyconnectOtpSecret` (TOTP) or `anyconnectSecondaryPassword` (e.g. push), and `anyconnectServerCert` (pin-sha256:...) for self-signed gateways. CLOUDFLARE_ACCESS: pass `accessHostname`; for Access-protected routes also pass `accessJwt` (from `cloudflared access token --app https://<host>`); optional `accessJumpDestination` for bastion-mode multi-target tunnels. Returns the new tunnel id, which can then be passed to set_profile_routing.
+Add a new WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN, AnyConnect, or Cloudflare Tunnel config. WIREGUARD: pass `configText` (wg-quick INI body). TAILSCALE: pass `tailscaleAuthKey` (and optional `tailscaleControlUrl` for Headscale). NETBIRD: pass `netbirdSetupKey` (and optional `netbirdManagementUrl` for a self-hosted management server, `netbirdRosenpass` for peers requiring post-quantum Rosenpass key exchange). YGGDRASIL: pass `yggdrasilPeers` (whitespace-separated outbound peer URIs like tls://host:port); optional `yggdrasilPrivateKey` (hex ed25519; empty generates a fresh identity), `yggdrasilListen` (whitespace-separated inbound peering URIs), `yggdrasilIfMTU`, and `yggdrasilGroupPassword` for a private sub-network. The mesh is a decentralized IPv6 overlay (200::/7) with no coordination server; backends dial mesh IPv6 literals through it. OPENVPN: pass `ovpnConfigText` (a full .ovpn profile); optional `ovpnUsername`/`ovpnPassword` when the profile uses auth-user-pass without inline credentials. ANYCONNECT (Cisco AnyConnect or ocserv): pass `anyconnectServer` and `anyconnectUsername`, usually `anyconnectPassword`; optional `anyconnectGroup`, a second factor via `anyconnectOtpSecret` (TOTP) or `anyconnectSecondaryPassword` (e.g. push), and `anyconnectServerCert` (pin-sha256:...) for self-signed gateways. CLOUDFLARE_ACCESS: pass `accessHostname`; for Access-protected routes also pass `accessJwt` (from `cloudflared access token --app https://<host>`); optional `accessJumpDestination` for bastion-mode multi-target tunnels. Returns the new tunnel id, which can then be passed to set_profile_routing.
 
 - `label` (string, required) — User-facing label (also used to derive the tunnel hostname).
-- `type` (string, required) — WIREGUARD, TAILSCALE, NETBIRD, OPENVPN, ANYCONNECT, or CLOUDFLARE_ACCESS.
+- `type` (string, required) — WIREGUARD, TAILSCALE, NETBIRD, YGGDRASIL, OPENVPN, ANYCONNECT, or CLOUDFLARE_ACCESS.
 - `accessExpiresAt` (integer) — Optional explicit JWT expiry (Unix epoch seconds). Defaults to parsing the `exp` claim out of accessJwt.
 - `accessHostname` (string) — Cloudflare Tunnel published hostname (e.g. ssh.example.com). Required when type=CLOUDFLARE_ACCESS.
 - `accessJumpDestination` (string) — Optional `Cf-Access-Jump-Destination` value for bastion-mode multi-target tunnels (e.g. internal-host:22).
@@ -1954,16 +2008,26 @@ Add a new WireGuard, Tailscale, NetBird, OpenVPN, AnyConnect, or Cloudflare Tunn
 - `anyconnectSecondaryPassword` (string) — Fixed answer to the second-factor prompt (e.g. push for Duo). Optional; ignored when anyconnectOtpSecret is set.
 - `anyconnectServer` (string) — AnyConnect/ocserv gateway, e.g. vpn.example.com or vpn.example.com:8443/group. Required when type=ANYCONNECT.
 - `anyconnectServerCert` (string) — Certificate pin for self-signed gateways: pin-sha256:<base64>, sha256:<hex> or sha1:<hex>. Optional.
+- `anyconnectUnderlayNetwork` (string) — Optional physical Android network to bind direct AnyConnect/ocserv HTTPS and CSTP sockets and DNS lookups to when the phone's default route points elsewhere (#876): WIFI, CELLULAR, or ETHERNET (omit or DEFAULT for system default route; ignored when anyconnectUnderlayTunnelId is set).
+- `anyconnectUnderlayTunnelId` (string) — Optional saved carrier tunnel id (from list_tunnels) whose SOCKS5 listener carries AnyConnect/ocserv HTTPS auth and CSTP TLS connections when the phone is off-LAN (#876).
 - `anyconnectUsername` (string) — AnyConnect username. Required when type=ANYCONNECT.
 - `configText` (string) — WireGuard wg-quick INI body. Required when type=WIREGUARD.
 - `netbirdManagementUrl` (string) — Self-hosted NetBird management URL (https://...). Optional — empty defaults to the hosted management.
 - `netbirdRosenpass` (boolean) — Enable NetBird's post-quantum Rosenpass key exchange for this tunnel. Optional, default false; turn on when the peers you connect to require it.
 - `netbirdSetupKey` (string) — NetBird setup key from the NetBird dashboard. Required when type=NETBIRD.
+- `netbirdUnderlayTunnelId` (string) — Optional saved carrier tunnel id (from list_tunnels) whose SOCKS5 listener carries NetBird TCP underlay connections (management gRPC, signal gRPC, WebSocket relay, TURN-over-TCP, and OIDC device flow) when the phone is off-LAN (#876).
 - `ovpnConfigText` (string) — Full .ovpn profile text (client, dev tun, remote, inline ca/cert/key or tls-auth blocks, ...). Required when type=OPENVPN.
 - `ovpnPassword` (string) — auth-user-pass password. Optional, same condition as ovpnUsername.
 - `ovpnUsername` (string) — auth-user-pass username. Optional — only needed when the profile's server requires it without an inline credentials file.
 - `tailscaleAuthKey` (string) — Tailscale single-use authkey (tskey-auth-...). Required when type=TAILSCALE.
 - `tailscaleControlUrl` (string) — Self-hosted Headscale coordination URL. Optional — empty defaults to controlplane.tailscale.com.
+- `wireguardUnderlayNetwork` (string) — Optional physical Android network to bind WireGuard underlay UDP sockets and endpoint DNS resolution to when the phone's default route points elsewhere (#876): WIFI, CELLULAR, or ETHERNET (omit or DEFAULT for system default route).
+- `yggdrasilGroupPassword` (string) — Yggdrasil group password for a private sub-network. Optional — empty permits public connectivity; set the same password on all group members.
+- `yggdrasilIfMTU` (integer) — Yggdrasil mesh MTU. Optional — 0 uses the yggdrasil default (65535); minimum 1280.
+- `yggdrasilListen` (string) — Whitespace-separated inbound peering listen URIs (e.g. "tls://0.0.0.0:0"). Optional — needed only to accept incoming peerings from non-local nodes.
+- `yggdrasilPeers` (string) — Whitespace-separated outbound Yggdrasil peer URIs (e.g. "tls://192.168.0.180:9001 tls://peer.example.com:443"). Required when type=YGGDRASIL — a node with no reachable peer is isolated.
+- `yggdrasilPrivateKey` (string) — Yggdrasil node private key (hex ed25519). Optional — empty generates a fresh identity, but persist a key to keep the mesh IPv6 address stable across restarts.
+- `yggdrasilUnderlayTunnelId` (string) — Optional saved carrier tunnel id (from list_tunnels) whose SOCKS5 listener carries Yggdrasil tcp:// and tls:// peer connections when the phone is off-LAN (#876).
 
 </details>
 
@@ -1973,6 +2037,13 @@ Add a new WireGuard, Tailscale, NetBird, OpenVPN, AnyConnect, or Cloudflare Tunn
 Delete a saved tunnel config by id. Profiles that referenced it via tunnelConfigId will fall through to direct dialling on next connect.
 
 - `tunnelConfigId` (string, required) — Tunnel id from list_tunnels.
+
+</details>
+
+<details markdown="1">
+<summary><code>get_egress_signing_secret</code> · asks every call</summary>
+
+Reveal the egress decision signing secret so it can be provisioned root-owned (0600) to the host's /usr/local/lib/claude-egress/haven.key. Consent-gated: Ian approves the reveal on the phone. Returns the base64 secret, a key id, and the canonical message format. Haven never writes host root files itself.
 
 </details>
 
@@ -2003,6 +2074,20 @@ List saved WireGuard / Tailscale tunnel configs available for Route-through on c
 Delete a port-forward rule by id, and deactivate it on the live session if the owning profile is currently connected.
 
 - `ruleId` (string, required) — ID of the rule to remove.
+
+</details>
+
+<details markdown="1">
+<summary><code>request_egress_grant</code> · asks every call</summary>
+
+Request a human-approved internet-egress grant for a sandboxed agent's Bash request to host:port. Raises a dedicated non-bypassable consent sheet on the phone (Allow once / Allow session / Deny); fails closed to a signed deny on timeout or when Haven is unreachable. The decision is HMAC-SHA256 signed for the root egress proxy to verify against its provisioned secret. Called by the claude-egress-proxy client, not by the sandboxed model directly.
+
+- `host` (string, required) — Target host exactly as the proxy will dial it (no normalisation).
+- `port` (integer, required) — Target port.
+- `request_id` (string, required) — Proxy-generated unique id for this parked request.
+- `sandbox_id` (string, required) — Identifier of the requesting sandbox.
+- `scheme` (string, required, one of: https | http) — https or http.
+- `reason` (string) — Proxy-generated display reason (untrusted text).
 
 </details>
 
@@ -2084,6 +2169,77 @@ Build and send one fwknop SPA packet to a host without committing a profile or c
 - `spaHmacKeyBase64` (boolean) — True if spaHmacKey is base64.
 - `spaKeyBase64` (boolean) — True if spaKey is base64.
 - `spaPort` (integer) — Destination UDP port (default 62201).
+
+</details>
+
+<a id="sec-mutiny"></a>
+
+## Desktop terminal peering (Mutiny) (6)
+
+Bidirectional peering with a desktop Mutiny terminal over Haven tunnels or SSH forwards: pairing, session-tree discovery, multiplexer session handoff, and throwing notices or inline images onto desktop panes.
+
+<details markdown="1">
+<summary><code>get_mutiny_session_tree</code> · no per-call prompt</summary>
+
+Fetch the live session tree (`tmux`/`zellij` multiplexer sessions) and open windows/tabs/panes from a paired desktop Mutiny peer.
+
+- `peer` (string) — Peer ID or label (optional when only one Mutiny peer is paired).
+- `refresh` (boolean) — Force Mutiny to rescan local/SSH multiplexer sessions before returning (default false).
+
+</details>
+
+<details markdown="1">
+<summary><code>handoff_session_to_mutiny</code> · asks once per session</summary>
+
+Hand off an active Haven SSH multiplexer session (by `havenSessionId`) or a named `tmux`/`zellij` session (`sessionName`) to open in a new tab, window, or split on a paired desktop Mutiny peer.
+
+- `havenSessionId` (string) — Optional live Haven terminal session ID (from list_sessions); extracts its attached tmux/zellij session name automatically.
+- `host` (string) — Optional SSH host alias from Mutiny's perspective (omit when the session runs on the Mutiny workstation itself).
+- `kind` (string) — Multiplexer kind: "tmux" (default) or "zellij".
+- `mode` (string) — Where Mutiny should open the session: "tab" (default), "window", "split-right", or "split-down".
+- `peer` (string) — Peer ID or label (optional when only one Mutiny peer is paired).
+- `sessionName` (string) — Explicit tmux/zellij session name on the target host (used when havenSessionId is omitted).
+
+</details>
+
+<details markdown="1">
+<summary><code>list_mutiny_peers</code> · no per-call prompt</summary>
+
+List paired desktop Mutiny peers with redacted metadata (`id`, `label`, `url`, `tunnelConfigId`, `defaultSshProfileId`, `remoteVersion`, `pairedAtMs`, `lastSeenAtMs`). Bearer tokens are never returned.
+
+</details>
+
+<details markdown="1">
+<summary><code>pair_mutiny_peer</code> · asks every call</summary>
+
+Pair Haven with a desktop Mutiny terminal (`mutiny --http-bind <ip>:<port>`) over any Haven userspace tunnel (WireGuard, Tailscale, NetBird, Yggdrasil, OpenVPN, AnyConnect — zero Android VpnService needed when `tunnelId` is supplied) or an SSH local forward (`http://127.0.0.1:8730/mcp`). When `token` is omitted, sends an unauthenticated `initialize` handshake (65 s timeout) that raises Mutiny's inline Pairing Bar on the desktop and stores the minted `mty_...` bearer token Tink-encrypted at rest.
+
+- `label` (string, required) — Human-readable peer label (e.g. "Workstation" or "Studio").
+- `url` (string, required) — Mutiny HTTP MCP URL (e.g. "http://100.64.0.10:8730/mcp" or "http://[200:...]:8730/mcp").
+- `defaultSshProfileId` (string) — Optional Haven SSH connection profile ID for attaching native SSH tabs to desktop tmux/zellij sessions on this host.
+- `token` (string) — Optional pre-shared `mty_...` Bearer token; omit for interactive tap-to-pair approval on Mutiny.
+- `tunnelId` (string) — Optional Haven tunnel config ID (from list_tunnels) to dial Mutiny through in userspace.
+
+</details>
+
+<details markdown="1">
+<summary><code>present_to_mutiny</code> · asks once per session</summary>
+
+Throw a text/URL operator notice banner (`message`) or render an inline Kitty image (`remotePath` on the Mutiny workstation) onto a pane in a paired desktop Mutiny peer.
+
+- `message` (string) — Text or URL notice banner to post on the Mutiny pane (mutually exclusive with remotePath).
+- `pane` (integer) — Optional target Mutiny pane ID (defaults to Mutiny's active pane).
+- `peer` (string) — Peer ID or label (optional when only one Mutiny peer is paired).
+- `remotePath` (string) — Absolute image file path on the Mutiny host to display inline via Kitty graphics.
+
+</details>
+
+<details markdown="1">
+<summary><code>revoke_mutiny_peer</code> · asks every call</summary>
+
+Remove a paired desktop Mutiny peer and delete its stored encrypted bearer token.
+
+- `peer` (string, required) — Peer ID or label from list_mutiny_peers.
 
 </details>
 
@@ -2292,7 +2448,7 @@ Perform a USB endpoint-0 control transfer on an opened device. Args: deviceName,
 
 <a id="sec-security"></a>
 
-## Security — SSH keys, host keys, TOTP & age (17)
+## Security — SSH keys, host keys, TOTP & age (18)
 
 The SSH key store, pinned host keys (TOFU), trusted host CAs, TOTP secrets, and age encryption identities.
 
@@ -2303,6 +2459,15 @@ Trust an SSH host CA (#133): register a CA public key so any server presenting a
 
 - `caPublicKey` (string, required) — The CA's OpenSSH public key line, or bare base64 blob.
 - `name` (string, required) — Label for this trusted CA (shown under Keys → Certificate authorities).
+
+</details>
+
+<details markdown="1">
+<summary><code>audit_ssh_crypto</code> · no per-call prompt</summary>
+
+Audit SSH cryptographic posture across saved SSH keys (bit length and RSA-2048/weak detection), pinned known_hosts, and active SSH sessions (negotiated KEX, PQ-hybrid status, host-key algorithm). Optionally pass `sessionId` of an active SSH session to also run a read-only server check (`sshd -T` and `/etc/ssh/ssh_host_*_key.pub`) reporting Ed25519 host-key and post-quantum KEX support plus remediation commands. Never returns private keys.
+
+- `sessionId` (string) — Optional active SSH session id (from list_sessions) to also inspect the remote server's public host keys and sshd KEX support.
 
 </details>
 
@@ -2415,14 +2580,14 @@ List saved age file-encryption identities (VISION §2). Returns id, label, the p
 <details markdown="1">
 <summary><code>list_known_hosts</code> · no per-call prompt</summary>
 
-List pinned SSH host keys (the TOFU known_hosts store). Returns hostname, port, keyType, fingerprint (SHA-256), and firstSeen (epoch ms). Use forget_known_host to remove one.
+List pinned SSH host keys (the TOFU known_hosts store). Returns hostname, port, keyType, bitLength (RSA/curve bit length when known), cryptoStatus (strong / rsa_3072_plus / rsa_2048 / weak / unknown), fingerprint (SHA-256), and firstSeen (epoch ms). Use forget_known_host to remove one.
 
 </details>
 
 <details markdown="1">
 <summary><code>list_ssh_keys</code> · no per-call prompt</summary>
 
-List saved SSH keys available for SSH / Mosh / SFTP profiles. Returns id, label, keyType (e.g. ed25519, rsa, sk-ssh-ed25519@openssh.com), publicKeyOpenSsh, fingerprintSha256, isEncrypted (passphrase-protected), biometricProtected, hardwareBacked (true when the private half lives in the device's secure chip — such keys can't be exported or backed up, and every sign-in requires a fresh biometric confirmation on the phone), enabledForAuth (whether it's offered in 'any saved key' auto-auth), verifyRequired (FIDO2/SK keys only: requires its PIN at sign-in), and createdAt. Set enabledForAuth / verifyRequired via set_ssh_key_option. Private key bytes are NEVER returned — they stay encrypted at rest.
+List saved SSH keys available for SSH / Mosh / SFTP profiles. Returns id, label, keyType (e.g. ed25519, rsa, sk-ssh-ed25519@openssh.com), bitLength (RSA/curve bit length when known), cryptoStatus (strong / rsa_3072_plus / rsa_2048 / weak / unknown), publicKeyOpenSsh, fingerprintSha256, isEncrypted (passphrase-protected), biometricProtected, hardwareBacked (true when the private half lives in the device's secure chip — such keys can't be exported or backed up, and every sign-in requires a fresh biometric confirmation on the phone), enabledForAuth (whether it's offered in 'any saved key' auto-auth), verifyRequired (FIDO2/SK keys only: requires its PIN at sign-in), and createdAt. Set enabledForAuth / verifyRequired via set_ssh_key_option. Private key bytes are NEVER returned — they stay encrypted at rest.
 
 </details>
 
@@ -2665,7 +2830,7 @@ Return the consent/pairing prompts Haven is currently showing or holding, oldest
 <details markdown="1">
 <summary><code>get_preference</code> · no per-call prompt</summary>
 
-Read a Haven user preference by key. Whitelisted keys: terminal_scrollback_rows, terminal_tap_to_position_cursor, terminal_bell_notification (#753 bool, default true — post a notification naming the tab when a terminal rings BEL while Haven is backgrounded), terminal_font_size, terminal_horizontal_padding (#745: horizontal margin around the terminal grid in dp, 0..24 — the column count recalculates), terminal_color_scheme, terminal_auto_switch_scheme, terminal_light_color_scheme, terminal_dark_color_scheme, terminal_locale, terminal_inline_images (#583 inline-image consent: OFF / ASK (default) / ALWAYS — whether SSH programs' Kitty graphics / iTerm2 images render), mouse_input_enabled, terminal_right_click, terminal_tab_titles_follow_session (bool — tabs attached to tmux/zellij/screen show the session name instead of titles set by running programs; default true), mcp_tunnel_endpoint_profile_id, mcp_wireguard_enabled, mcp_lan_bind_enabled, mcp_wireguard_tunnel_config_id, usb_guest_exposure_enabled, gps_guest_exposure_enabled, notify_guest_exposure_enabled, connection_logging_enabled, verbose_logging_enabled, remap_low_ports (#300 proot launch toggle), share_storage_with_guest (#301 proot launch toggle), bind_android_system (#304 proot launch toggle), proot_engine (#573 - proot|chroot-ng), proot_dns_mode (#446 - system|public|custom), proot_dns_servers (custom nameservers), toolbar_layout (string — the terminal keyboard toolbar layout as JSON; see set_preference for the shape), custom_desktop_command (string — the Custom (X11) desktop's session command), update_check_enabled (bool — #578 opt-in launch-time update check; off by default, and inert on a copy not signed with the GitHub-release key), update_check_last_run_ms (long — epoch ms of the last launch-time check; the once-a-day throttle is measured from it), update_check_last_notified_version (string — the version the user was last notified about; blank if never). Returns { key, value } where value's type follows the preference's type (int / boolean / string). Colour-scheme values are TerminalColorScheme enum names.
+Read a Haven user preference by key. Whitelisted keys: terminal_scrollback_rows, terminal_tap_to_position_cursor, terminal_bell_notification (#753 bool, default true — post a notification naming the tab when a terminal rings BEL while Haven is backgrounded), terminal_font_size, terminal_horizontal_padding (#745: horizontal margin around the terminal grid in dp, 0..24 — the column count recalculates), terminal_color_scheme, terminal_auto_switch_scheme, terminal_light_color_scheme, terminal_dark_color_scheme, terminal_locale, terminal_inline_images (#583 inline-image consent: OFF / ASK (default) / ALWAYS — whether SSH programs' Kitty graphics / iTerm2 images render), terminal_shortcut_toolbar (#870 shortcut-toolbar visibility: SHOW (default) / AUTO (hide while a physical keyboard is attached) / HIDE), mouse_input_enabled, terminal_right_click, terminal_tab_titles_follow_session (bool — tabs attached to tmux/zellij/screen show the session name instead of titles set by running programs; default true), mcp_tunnel_endpoint_profile_id, mcp_wireguard_enabled, mcp_lan_bind_enabled, mcp_wireguard_tunnel_config_id, usb_guest_exposure_enabled, gps_guest_exposure_enabled, notify_guest_exposure_enabled, connection_logging_enabled, verbose_logging_enabled, remap_low_ports (#300 proot launch toggle), share_storage_with_guest (#301 proot launch toggle), bind_android_system (#304 proot launch toggle), proot_engine (#573 - proot|chroot-ng), proot_dns_mode (#446 - system|public|custom), proot_dns_servers (custom nameservers), toolbar_layout (string — the terminal keyboard toolbar layout as JSON; see set_preference for the shape), custom_desktop_command (string — the Custom (X11) desktop's session command), update_check_enabled (bool — #578 opt-in launch-time update check; off by default, and inert on a copy not signed with the GitHub-release key), update_check_last_run_ms (long — epoch ms of the last launch-time check; the once-a-day throttle is measured from it), update_check_last_notified_version (string — the version the user was last notified about; blank if never). Returns { key, value } where value's type follows the preference's type (int / boolean / string). Colour-scheme values are TerminalColorScheme enum names.
 
 - `key` (string, required) — Preference key (see whitelist in description).
 
@@ -2750,7 +2915,7 @@ Revoke (delete) a standing policy by id — see list_standing_policies. Pure pri
 <details markdown="1">
 <summary><code>set_preference</code> · asks once per session</summary>
 
-Write a Haven user preference. Whitelisted keys (and their types): terminal_scrollback_rows (int 100..25000), terminal_tap_to_position_cursor (bool), terminal_bell_notification (bool — #753, default true: post a notification naming the tab when a terminal rings BEL while Haven is backgrounded), terminal_font_size (int 8..32), terminal_horizontal_padding (int 0..24 dp — #745 horizontal margin around the terminal grid; the column count recalculates), mouse_input_enabled (bool), terminal_right_click (bool), terminal_tab_titles_follow_session (bool — tabs attached to tmux/zellij/screen show the session name instead of titles set by running programs), terminal_color_scheme (string — a TerminalColorScheme enum name, e.g. HAVEN, DRACULA, NORD, GRUVBOX; case-insensitive), terminal_auto_switch_scheme (bool — when true the active scheme follows system light/dark via the light/dark keys), terminal_light_color_scheme (string scheme name), terminal_dark_color_scheme (string scheme name), terminal_background_opacity (float 0.0..1.0 — below 1.0 the terminal renders over the device wallpaper), terminal_inline_images (string — TerminalInlineImages enum name #583: "OFF" renders nothing, "ASK" (default) shows a consent dialog per image, "ALWAYS" renders directly), terminal_locale (string, e.g. zh_CN.UTF-8 — exported to local terminal sessions as LANG/LC_ALL; glibc distros need the locale generated first), mcp_tunnel_endpoint_profile_id (string SSH profile id, empty to clear), mcp_wireguard_enabled (bool), mcp_lan_bind_enabled (bool — also bind the device Wi-Fi/LAN address for direct same-network reach), mcp_wireguard_tunnel_config_id (string tunnel config id the MCP server keeps up as its WG carrier, empty to clear), usb_guest_exposure_enabled (bool — master gate for usb_attach_to_guest), gps_guest_exposure_enabled (bool — master gate for attach_gps_to_guest), notify_guest_exposure_enabled (bool — master gate for attach_notify_to_guest, the guest → Android notification bridge #851; off by default), connection_logging_enabled (bool — audit-log connection lifecycle events to Settings → View connection log; off by default; enable before reproducing a connection issue, then read get_connection_log), verbose_logging_enabled (bool - per-session transport tracing, captured into each ConnectionLog entry's verboseLog; off by default. Needed AS WELL AS connection_logging_enabled: the RDP decode breakdown, the negotiated graphics capabilities and the discarded-bitmap detail exist nowhere else), gpu_use_venus (bool — experimental venus+zink GPU stack for accelerated desktops; off = virgl/virpipe), remap_low_ports (bool — #300 proot launch toggle: remap guest privileged ports +2000), share_storage_with_guest (bool — #301 proot launch toggle: mount /storage + /sdcard into the local guest; default on), bind_android_system (bool — #304 proot launch toggle: bind Android's read-only /system, /vendor, /apex, /product, /system_ext, /odm into the guest so it can run Android native binaries like getprop/toybox; default off, exposes device internals), proot_engine (string - #573: container engine for arm64 local Linux sessions; "proot" (default) or "chroot-ng" (seccomp SIGSYS, ptrace-free; falls back to proot when foreign-arch qemu, remap_low_ports, or --net-policy is active)), proot_dns_mode (string - #446: which resolvers the local Linux guest gets in /etc/resolv.conf. "system" (default) uses the network's own resolvers, "public" uses Google 8.8.8.8 + Cloudflare 1.1.1.1 (the old hardcoded pair), "custom" uses proot_dns_servers. Networks that block outbound port 53 to anything but their own resolver make "public" fail silently - package installs just hang), proot_dns_servers (string - comma/space separated IP literals for "custom"; hostnames are rejected because resolv.conf has no way to resolve them), toolbar_layout (string — the terminal keyboard toolbar as JSON: a 2-element array of rows, each row an array whose elements are either a built-in key id string ("esc", "paste", "text_input", "arrow_up", "ctrl", "home", … — see ToolbarKey) or a custom-key object {"label":"…","send":"…"}; set validates against ToolbarLayout and replaces the WHOLE layout, so get_preference it first, edit, and write it back — e.g. add "text_input" to a row to surface the floating-text-input key), custom_desktop_command (string — the Custom (X11) desktop session command run at its next start; the command IS the session: when it exits the desktop stops, and a command that dies at startup surfaces its output in the desktop row's error state), update_check_enabled (bool — #578: look for a newer GitHub release when Haven opens, at most once an hour. Off by default. Turning it ON is what arms the launch-time path; check_for_update runs a check right now regardless)), update_check_last_run_ms (long epoch ms — set to 0 to CLEAR the once-an-hour throttle), update_check_last_notified_version (string — set to "" to CLEAR the already-told-you dedup). Those two exist so the launch path can be exercised for real: clear whichever gate you are testing, restart Haven, and watch checkOnLaunch run. check_for_update deliberately cannot substitute — it runs the on-demand check, which posts no notification and touches neither gate. Takes effect on the next local session/command. Returns { key, value }.
+Write a Haven user preference. Whitelisted keys (and their types): terminal_scrollback_rows (int 100..25000), terminal_tap_to_position_cursor (bool), terminal_bell_notification (bool — #753, default true: post a notification naming the tab when a terminal rings BEL while Haven is backgrounded), terminal_font_size (int 8..32), terminal_horizontal_padding (int 0..24 dp — #745 horizontal margin around the terminal grid; the column count recalculates), mouse_input_enabled (bool), terminal_right_click (bool), terminal_tab_titles_follow_session (bool — tabs attached to tmux/zellij/screen show the session name instead of titles set by running programs), terminal_color_scheme (string — a TerminalColorScheme enum name, e.g. HAVEN, DRACULA, NORD, GRUVBOX; case-insensitive), terminal_auto_switch_scheme (bool — when true the active scheme follows system light/dark via the light/dark keys), terminal_light_color_scheme (string scheme name), terminal_dark_color_scheme (string scheme name), terminal_background_opacity (float 0.0..1.0 — below 1.0 the terminal renders over the device wallpaper), terminal_inline_images (string — TerminalInlineImages enum name #583: "OFF" renders nothing, "ASK" (default) shows a consent dialog per image, "ALWAYS" renders directly), terminal_shortcut_toolbar (string — TerminalShortcutToolbar enum name #870: "SHOW" (default) always shows the extra key rows, "AUTO" hides them while a physical keyboard is attached, "HIDE" always hides them; a slim reveal handle brings them back per session), terminal_locale (string, e.g. zh_CN.UTF-8 — exported to local terminal sessions as LANG/LC_ALL; glibc distros need the locale generated first), mcp_tunnel_endpoint_profile_id (string SSH profile id, empty to clear), mcp_wireguard_enabled (bool), mcp_lan_bind_enabled (bool — also bind the device Wi-Fi/LAN address for direct same-network reach), mcp_wireguard_tunnel_config_id (string tunnel config id the MCP server keeps up as its WG carrier, empty to clear), usb_guest_exposure_enabled (bool — master gate for usb_attach_to_guest), gps_guest_exposure_enabled (bool — master gate for attach_gps_to_guest), notify_guest_exposure_enabled (bool — master gate for attach_notify_to_guest, the guest → Android notification bridge #851; off by default), connection_logging_enabled (bool — audit-log connection lifecycle events to Settings → View connection log; off by default; enable before reproducing a connection issue, then read get_connection_log), verbose_logging_enabled (bool - per-session transport tracing, captured into each ConnectionLog entry's verboseLog; off by default. Needed AS WELL AS connection_logging_enabled: the RDP decode breakdown, the negotiated graphics capabilities and the discarded-bitmap detail exist nowhere else), gpu_use_venus (bool — experimental venus+zink GPU stack for accelerated desktops; off = virgl/virpipe), remap_low_ports (bool — #300 proot launch toggle: remap guest privileged ports +2000), share_storage_with_guest (bool — #301 proot launch toggle: mount /storage + /sdcard into the local guest; default on), bind_android_system (bool — #304 proot launch toggle: bind Android's read-only /system, /vendor, /apex, /product, /system_ext, /odm into the guest so it can run Android native binaries like getprop/toybox; default off, exposes device internals), proot_engine (string - #573: container engine for arm64 local Linux sessions; "proot" (default) or "chroot-ng" (seccomp SIGSYS, ptrace-free; falls back to proot when foreign-arch qemu, remap_low_ports, or --net-policy is active)), proot_dns_mode (string - #446: which resolvers the local Linux guest gets in /etc/resolv.conf. "system" (default) uses the network's own resolvers, "public" uses Google 8.8.8.8 + Cloudflare 1.1.1.1 (the old hardcoded pair), "custom" uses proot_dns_servers. Networks that block outbound port 53 to anything but their own resolver make "public" fail silently - package installs just hang), proot_dns_servers (string - comma/space separated IP literals for "custom"; hostnames are rejected because resolv.conf has no way to resolve them), toolbar_layout (string — the terminal keyboard toolbar as JSON: a 2-element array of rows, each row an array whose elements are either a built-in key id string ("esc", "paste", "text_input", "arrow_up", "ctrl", "home", … — see ToolbarKey) or a custom-key object {"label":"…","send":"…"}; set validates against ToolbarLayout and replaces the WHOLE layout, so get_preference it first, edit, and write it back — e.g. add "text_input" to a row to surface the floating-text-input key), custom_desktop_command (string — the Custom (X11) desktop session command run at its next start; the command IS the session: when it exits the desktop stops, and a command that dies at startup surfaces its output in the desktop row's error state), update_check_enabled (bool — #578: look for a newer GitHub release when Haven opens, at most once an hour. Off by default. Turning it ON is what arms the launch-time path; check_for_update runs a check right now regardless)), update_check_last_run_ms (long epoch ms — set to 0 to CLEAR the once-an-hour throttle), update_check_last_notified_version (string — set to "" to CLEAR the already-told-you dedup). Those two exist so the launch path can be exercised for real: clear whichever gate you are testing, restart Haven, and watch checkOnLaunch run. check_for_update deliberately cannot substitute — it runs the on-demand check, which posts no notification and touches neither gate. Takes effect on the next local session/command. Returns { key, value }.
 
 - `key` (string, required) — Preference key (see whitelist).
 - `value` (any, required) — New value. Type must match the key's type — int for the *_rows / *_size keys, bool for the rest.

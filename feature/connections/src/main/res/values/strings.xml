@@ -34,10 +34,10 @@
     <!-- Connections screen -->
     <string name="connections_title">Connections</string>
     <string name="connections_add">Add connection</string>
-    <string name="connections_quick_connect_placeholder">user@host or host:port</string>
+    <string name="connections_filter_or_connect_placeholder">Filter, or user@host</string>
     <string name="connections_quick_connect_button">Connect</string>
     <string name="connections_quick_connect_error">Use format: user@host or user@host:port</string>
-    <string name="connections_filter_placeholder">Filter connections\u2026</string>
+    <string name="connections_connect_directly">Connect to %1$s</string>
     <string name="connections_filter_clear">Clear filter</string>
     <string name="connections_reorder">Reorder</string>
 
@@ -235,6 +235,8 @@
     <string name="connection_address_family_auto">Auto</string>
     <string name="connection_address_family_ipv4_only">IPv4 only</string>
     <string name="connection_address_family_ipv6_only">IPv6 only</string>
+    <string name="connection_address_family_ipv6_preferred">IPv6 preferred</string>
+    <string name="connection_address_family_ipv4_preferred">IPv4 preferred</string>
     <string name="connection_address_family_ipv4_hint">Skip AAAA records and connect over IPv4. Useful when DNS returns IPv6 but the network can\'t route it.</string>
     <string name="connection_address_family_ipv6_hint">Skip A records and connect over IPv6. Useful on IPv6-only networks where IPv4 NAT is broken.</string>
     <string name="connections_field_bind_address">Bind local address</string>
@@ -368,6 +370,7 @@
     <string name="connections_action_tunnels">Tunnels</string>
     <string name="connections_action_reauthenticate">Re-authenticate</string>
     <string name="connections_action_cancel_oauth">Cancel OAuth</string>
+    <string name="connections_storage_connect_timeout">Storage connection timed out — see Settings → View connection log</string>
     <string name="connections_reveal_password_title">Reveal saved password</string>
     <string name="connections_reveal_password_subtitle">Confirm it\'s you to show the saved password</string>
 
@@ -552,6 +555,10 @@
     <string name="connections_helper_glkvm">GLKVM and PiKVM (kvmd over HTTPS) — drives the target\'s physical mouse and keyboard. TLS uses trust-on-first-use and the target\'s keyboard layout controls typed characters (append your 6-digit 2FA code to the password if PiKVM 2FA is enabled). Route through an SSH tunnel or a WireGuard/Tailscale profile to reach it from outside the LAN.</string>
     <string name="connections_helper_rdp_host_via_ssh">Where the RDP server is reachable from the SSH server — usually 127.0.0.1 if they\'re the same machine.</string>
     <string name="connections_helper_rdp_nla">Default on. Turn off if the server rejects Haven\'s NLA (some Windows Server 2025 setups — the server must have \"Require NLA\" disabled for SSL-only to connect).</string>
+    <string name="connections_toggle_rdp_kerberos">Use Kerberos authentication</string>
+    <string name="connections_helper_rdp_kerberos">Authenticate via Kerberos inside NLA (SPNEGO). Use the server hostname (FQDN), not an IP address.</string>
+    <string name="connections_field_rdp_kdc_optional">KDC server (optional)</string>
+    <string name="connections_helper_rdp_kdc">Leave blank to discover via _kerberos._tcp.&lt;realm&gt; DNS SRV. Set host, host:port, or tcp://host:88 to override.</string>
     <string name="connections_action_manage_tunnels">Manage tunnels…</string>
     <string name="connections_helper_cloudflare_routing">Routing through a Cloudflare Tunnel connector. The host above is used as the tunnel hostname; port doesn\'t apply (the connector decides the upstream SSH target).</string>
     <string name="connections_vnc_depth_24">24-bit colour (best quality)</string>
@@ -649,6 +656,10 @@
     <string name="connections_helper_forward_pulseaudio">Starts the phone\'s PulseAudio bridge, tunnels remote port 14713 to local port 4713, and exports PULSE_SERVER=tcp:127.0.0.1:14713 in the SSH shell.</string>
     <string name="connections_toggle_persist_rediscovered_host">Save rediscovered LAN address</string>
     <string name="connections_helper_persist_rediscovered_host">Update the profile when a local machine presents the same SSH host key at a new IPv4 address. Turn off to connect at the rediscovered address for that session only and keep your configured host (e.g. a WireGuard IP).</string>
+    <string name="connections_toggle_legacy_host_key_fallback">Retry with legacy ssh-rsa host key</string>
+    <string name="connections_helper_legacy_host_key_fallback">When a server offers only the old SHA-1 ssh-rsa host key, retry the connection once with that algorithm appended. Modern algorithms are still tried first, so servers that support them are unaffected. Turn off to fail instead of weakening the handshake.</string>
+    <string name="connections_toggle_netbird_ssh_jwt">NetBird SSH sign-in (JWT)</string>
+    <string name="connections_helper_netbird_ssh_jwt">For NetBird SSH servers that require sign-in: authenticate with your NetBird identity in a browser and use the resulting token as the SSH password. Only applies when this connection uses a NetBird tunnel.</string>
     <string name="connections_field_saved_password">Saved password (SSH / sudo)</string>
     <string name="connections_helper_saved_password">Optional. Encrypted in the Android Keystore and used for SSH password login and biometric-gated sudo fill in the terminal.</string>
     <string name="connections_field_keyboard_layout">Keyboard layout</string>
@@ -660,4 +671,40 @@
     <string name="connections_local_mode_android">Android</string>
     <string name="connections_local_mode_shizuku">Shizuku</string>
     <string name="connections_local_shell_shizuku_desc">Runs a privileged Android shell (/system/bin/sh) via Shizuku (ADB uid 2000 or root). Requires Shizuku to be running and authorized.</string>
+    <string name="connections_field_rdp_audio">Sound playback</string>
+    <string name="connections_rdp_audio_device">Play on this device</string>
+    <string name="connections_rdp_audio_remote">Play on remote PC</string>
+    <string name="connections_rdp_audio_disabled">Never</string>
+    <string name="connections_toggle_rdp_clipboard">Share clipboard</string>
+    <string name="connections_helper_rdp_clipboard">Off by default. Enables two-way text clipboard sync between this device and the remote session.</string>
+    <string name="connections_field_rdp_shared_folder">Shared folder</string>
+    <string name="connections_rdp_shared_folder_none">None</string>
+    <string name="connections_button_choose_folder">Choose folder</string>
+    <string name="connections_helper_rdp_shared_folder">Off by default. Exposes one chosen folder to the remote PC as a redirected drive.</string>
+    <string name="connections_toggle_rdp_location">Share location</string>
+    <string name="connections_helper_rdp_location">Off by default. Forwards device GNSS/network location fixes to the remote session.</string>
+    <string name="connections_toggle_rdp_camera">Share camera</string>
+    <string name="connections_helper_rdp_camera">Off by default. Exposes device cameras to the remote session for video capture.</string>
+    <string name="connections_toggle_rdp_microphone">Share microphone</string>
+    <string name="connections_helper_rdp_microphone">Off by default. Streams device microphone audio to the remote session.</string>
+    <string name="connections_toggle_local_shell_root">Start as root (su)</string>
+    <string name="connections_helper_local_shell_root">Off by default. Launches an interactive root shell via su when opening Android Shell.</string>
+    <string name="connections_field_local_working_dir">Starting directory</string>
+    <string name="connections_helper_local_working_dir">Optional initial directory (for example / or /sdcard). Leave blank to use the default app home directory.</string>
+    <string name="connections_toggle_ssh_keepalive">SSH keepalive</string>
+    <string name="connections_helper_ssh_keepalive">Send periodic SSH keepalive messages so idle sessions are not dropped by NAT routers or firewalls.</string>
+    <string name="connections_field_ssh_keepalive_interval">Keepalive interval (seconds)</string>
+    <string name="connections_helper_ssh_keepalive_interval">Leave blank for the 15-second default, or set a custom interval in seconds (such as 60 or 1).</string>
+    <string name="connections_toggle_local_color_prompt">Color prompt</string>
+    <string name="connections_helper_local_color_prompt">Show a colored mksh prompt with user, host, directory, and non-zero exit status.</string>
+    <string name="connections_field_local_custom_ps1">Custom prompt (PS1)</string>
+    <string name="connections_helper_local_custom_ps1">Optional PS1 override for mksh. Leave blank for the default or colored prompt; ~/.mkshrc runs last.</string>
+    <string name="connections_field_local_shell_command">Shell executable</string>
+    <string name="connections_helper_local_shell_command">Optional shell binary path or name (such as /data/local/tmp/bin/zsh). Falls back to /system/bin/sh if not found.</string>
+    <string name="connections_hostkey_weak_warning">Warning: this server presented a weak host key. Prefer Ed25519 on the server.</string>
+    <string name="connections_hostkey_rsa2048_warning">Note: RSA-2048 host key — consider enabling an Ed25519 host key on this server.</string>
+    <string name="connections_toggle_refuse_rsa">Refuse RSA algorithms</string>
+    <string name="connections_helper_refuse_rsa">Disallow RSA host keys and RSA user keys on this connection (Ed25519 / ECDSA only).</string>
+    <string name="connections_toggle_require_pq_kex">Require post-quantum KEX</string>
+    <string name="connections_helper_require_pq_kex">Fail the handshake unless the server negotiates mlkem768x25519 or sntrup761x25519.</string>
 </resources>

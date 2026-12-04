@@ -1,6 +1,7 @@
 package sh.haven.feature.rdp
 
 import android.graphics.Bitmap
+import sh.haven.core.ui.findWindow
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -124,6 +125,7 @@ fun RdpSessionContent(
     toolbarLayout: ToolbarLayout = ToolbarLayout.DEFAULT,
     navBlockMode: sh.haven.core.data.preferences.NavBlockMode = sh.haven.core.data.preferences.NavBlockMode.ALIGNED,
     toolbarUniformGrid: Boolean = false,
+    toolbarHapticFeedback: Boolean = true,
     toolbarMinKeyWidth: Int = 0,
     toolbarKeyScale: Float = 1f,
     editModeControlsPlacement: sh.haven.core.data.preferences.EditModeControlsPlacement = sh.haven.core.data.preferences.EditModeControlsPlacement.LEFT,
@@ -199,7 +201,7 @@ fun RdpSessionContent(
 
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     val view = LocalView.current
-    val window = (view.context as? android.app.Activity)?.window
+    val window = view.context.findWindow()
 
     LaunchedEffect(fullscreen) {
         onFullscreenChanged(fullscreen)
@@ -239,6 +241,7 @@ fun RdpSessionContent(
             toolbarLayout = toolbarLayout,
             navBlockMode = navBlockMode,
             toolbarUniformGrid = toolbarUniformGrid,
+            toolbarHapticFeedback = toolbarHapticFeedback,
             toolbarMinKeyWidth = toolbarMinKeyWidth,
             toolbarKeyScale = toolbarKeyScale,
             editModeControlsPlacement = editModeControlsPlacement,
@@ -440,6 +443,7 @@ private fun RdpViewer(
     toolbarLayout: ToolbarLayout = ToolbarLayout.DEFAULT,
     navBlockMode: sh.haven.core.data.preferences.NavBlockMode = sh.haven.core.data.preferences.NavBlockMode.ALIGNED,
     toolbarUniformGrid: Boolean = false,
+    toolbarHapticFeedback: Boolean = true,
     toolbarMinKeyWidth: Int = 0,
     toolbarKeyScale: Float = 1f,
     editModeControlsPlacement: sh.haven.core.data.preferences.EditModeControlsPlacement = sh.haven.core.data.preferences.EditModeControlsPlacement.LEFT,
@@ -518,7 +522,9 @@ private fun RdpViewer(
     // Two-finger drag target: false = pan the local viewport (when zoomed),
     // true = forward as remote scroll-wheel. Pinch always zooms. Toolbar
     // toggle (#286 — 3-finger gestures are unreliable on OnePlus/OxygenOS).
-    var twoFingerScroll by rememberSaveable { mutableStateOf(false) }
+    // Remembered across sessions when the host provides the preference.
+    val twoFingerScrollPref = sh.haven.core.ui.LocalRemoteTwoFingerScroll.current
+    var twoFingerScroll by rememberSaveable { mutableStateOf(twoFingerScrollPref?.initial ?: false) }
 
     // #598: the server only sends a cursor SHAPE when the guest first moves its
     // own cursor, so a freshly connected session has input but nothing to draw
@@ -1063,6 +1069,7 @@ private fun RdpViewer(
                 layout = toolbarLayout,
                 navBlockMode = navBlockMode,
                 uniformGrid = toolbarUniformGrid,
+                hapticFeedback = toolbarHapticFeedback,
                 editModeControlsPlacement = editModeControlsPlacement,
                 minKeyWidth = toolbarMinKeyWidth.dp,
                 keyScale = toolbarKeyScale,
@@ -1141,7 +1148,10 @@ private fun RdpViewer(
                         twoFingerScroll = twoFingerScroll,
                         scrollOnDescription = stringResource(R.string.rdp_cd_two_finger_scroll_on),
                         viewportDescription = stringResource(R.string.rdp_cd_two_finger_viewport),
-                    ) { twoFingerScroll = !twoFingerScroll }
+                    ) {
+                        twoFingerScroll = !twoFingerScroll
+                        twoFingerScrollPref?.onChange?.invoke(twoFingerScroll)
+                    }
                 }
                 if (externalDisplay.hasExternalDisplay) {
                     sh.haven.core.ui.ExternalDisplayToggle(externalDisplay.isProjecting) {
@@ -1295,7 +1305,10 @@ private fun RdpViewer(
                             twoFingerScroll = twoFingerScroll,
                             scrollOnDescription = stringResource(R.string.rdp_cd_two_finger_scroll_on),
                             viewportDescription = stringResource(R.string.rdp_cd_two_finger_viewport),
-                        ) { twoFingerScroll = !twoFingerScroll }
+                        ) {
+                        twoFingerScroll = !twoFingerScroll
+                        twoFingerScrollPref?.onChange?.invoke(twoFingerScroll)
+                    }
                     }
                     if (externalDisplay.hasExternalDisplay) {
                         sh.haven.core.ui.ExternalDisplayToggle(externalDisplay.isProjecting) {

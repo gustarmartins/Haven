@@ -29,10 +29,10 @@
     <string name="common_unlock">Откључај</string>
     <string name="connections_title">Везе</string>
     <string name="connections_add">Додај везу</string>
-    <string name="connections_quick_connect_placeholder">корисник@хост или хост:порт</string>
+    <string name="connections_filter_or_connect_placeholder">Филтер или корисник@хост</string>
     <string name="connections_quick_connect_button">Повежи</string>
     <string name="connections_quick_connect_error">Користите формат: корисник@хост или хост:порт</string>
-    <string name="connections_filter_placeholder">Филтер веза…</string>
+    <string name="connections_connect_directly">Повежи се на %1$s</string>
     <string name="connections_filter_clear">Обриши филтер</string>
     <string name="connections_reorder">Промени редослед</string>
     <string name="connections_empty_title">Још увек нема веза</string>
@@ -71,11 +71,11 @@
     <string name="connections_mosh_not_found_message">На удаљеном хосту није инсталиран mosh-server. Mosh (Mobile Shell) одржава вашу сесију активном приликом промена мрежа и веза са великим кашњењем.</string>
     <string name="connections_mosh_install_prompt">Инсталирај га на сервер:</string>
     <string name="connections_mosh_install_commands">\u0020 Убунту/Дебијан: sudo apt install mosh \u0020 Федора/РХЕЛ: sudo dnf install mosh \u0020 Арк: sudo pacman -S mosh \u0020 мекОС: brew install mosh</string>
-    <string name="connections_mosh_firewall_note">"UDP порт 60001 мора бити отворен на мрежној баријери сервера. "</string>
+    <string name="connections_mosh_firewall_note">UDP порт 60001 мора бити отворен на мрежној баријери сервера.</string>
     <string name="connections_mosh_github">Mosh на GitHub</string>
     <string name="connections_mosh_client_missing_title">Није изграђен Mosh клијент</string>
     <string name="connections_mosh_client_missing_message">У овој изградњи се не налази mosh-client бинарни фајл. Мора да се унакрсно компајлира за Андроид помоћу NDK.</string>
-    <string name="connections_mosh_client_build_instructions">Покрените tools/build-mosh.sh са Андроид NDK r27+ да изградите mosh-client бинарни фајл, then rebuild the app.па затим поново изградите апликацију.</string>
+    <string name="connections_mosh_client_build_instructions">Покрените tools/build-mosh.sh са Андроид NDK r27+ да изградите mosh-client бинарни фајл, па затим поново изградите апликацију.</string>
     <string name="connections_sessions_title">%1$s сесије</string>
     <string name="connections_restore_previous_sessions">Врати %1$d претходних сесија</string>
     <string name="connections_rename_session">Преименуј сесију</string>
@@ -190,6 +190,8 @@
     <string name="connection_address_family_auto">Ауто</string>
     <string name="connection_address_family_ipv4_only">Само IPv4</string>
     <string name="connection_address_family_ipv6_only">Само IPv6</string>
+    <string name="connection_address_family_ipv6_preferred">IPv6 пожељно</string>
+    <string name="connection_address_family_ipv4_preferred">IPv4 пожељно</string>
     <string name="connection_address_family_ipv4_hint">Прескаче AAAA записе и повезује се преко IPv4. Корисно је када DNS враћа IPv6, али мрежа не може да га рутира.</string>
     <string name="connection_address_family_ipv6_hint">Прескаче A записе и повезује се преко IPv6. Корисно је на само-IPv6 мрежама где је неисправан IPv4 NAT.</string>
     <string name="connections_field_bind_address">Локална адреса везивања</string>
@@ -295,6 +297,7 @@
     <string name="connections_action_tunnels">Тунели</string>
     <string name="connections_action_reauthenticate">Поново потврди идентитет</string>
     <string name="connections_action_cancel_oauth">Откажи OAuth</string>
+    <string name="connections_storage_connect_timeout">Временско ограничење везе са складиштем је истекло — погледајте Подешавања → Дневник веза</string>
     <string name="connections_reveal_password_title">Откриј сачувану лозинку</string>
     <string name="connections_reveal_password_subtitle">Потврдите да сте то ви ако желите да се прикаже сачувана лозинка</string>
     <string name="connections_renewing_cert">Обнављање серт за %1$s кроз %2$s…</string>
@@ -388,7 +391,7 @@
     <string name="connections_field_openai_host">Адреса сервера</string>
     <string name="connections_field_openai_host_hint">IP, име хоста или пун http:// URL</string>
     <string name="connections_field_openai_api_key">API кључ (опционо)</string>
-    <string name="connections_field_openai_api_key_hint">Шаље се као Bearer токен. Оставите празно за сервере без кључа.</string>
+    <string name="connections_field_openai_api_key_hint">Шаље се као Bearer жетон. Оставите празно за сервере без кључа.</string>
     <string name="connections_field_openai_path_prefix">Префикс путање (опционо)</string>
     <string name="connections_field_openai_path_prefix_hint">Убаци се пре /v1 — нпр. /api</string>    <string name="connections_field_openai_protocol">Протокол</string>
     <string name="connections_field_openai_protocol_hint">Подразумевано OpenAI-компатибилно; Ollama, Anthropic и Gemini мењају путање и аутентификацију.</string>
@@ -422,7 +425,7 @@
     <string name="connections_section_reticulum">Reticulum</string>
     <string name="connections_section_routing">Рутирање</string>
     <string name="connections_toggle_mcp_tunnel">Изложи уназад Haven-ов MCP овом хосту</string>
-    <string name="connections_helper_mcp_tunnel">"Тунелује уназад Haven-ов сопствени MCP сервер удаљном хосту, тако да проциси који се извршавају тамо (нпр. Claude Code који ради на серверу) могу да приступе http://127.0.0.1:8730/mcp и (преко loopback интерфејса) прескоче упаривање &amp; пристанак. Примењује се током успостављања везе. За континуирани приступ без отворене сесије, поставите ово као Увек активна MCP веза у Подешавања → Крајња тачка агента.\n"</string>
+    <string name="connections_helper_mcp_tunnel">"Тунелује уназад Haven-ов сопствени MCP сервер удаљеном хосту, тако да процеси који се извршавају тамо (нпр. Claude Code који ради на серверу) могу да приступе http://127.0.0.1:8730/mcp и (преко loopback интерфејса) прескоче упаривање &amp; пристанак. Примењује се током успостављања везе. За континуирани приступ без отворене сесије, поставите ово као Увек активна MCP веза у Подешавања → Крајња тачка агента.\n"</string>
     <string name="connections_section_reconnect">Повежи се поново</string>
     <string name="connections_section_mcp">AI агент (MCP)</string>
     <string name="connections_local_shell_android_desc">Покреће својствену Андроид љуску (/system/bin/sh). Приступа Андроид командама, фајл систему и root (ако је доступно).</string>
@@ -439,12 +442,12 @@
     <string name="connections_rclone_configure_first">Тапните „Конфигуриши &amp; потврди“ да сачувате овај удаљени пре него што будете могли да Сачувате везу.</string>
     <string name="connections_dropdown_select_ssh">Изаберите SSH везу</string>
     <string name="connections_helper_add_ssh_first">Најпре додајте SSH везу</string>
-    <string name="connections_ai_route_section">Носач ИИ руте</string>
+    <string name="connections_ai_route_section">Носач AI руте</string>
     <string name="connections_ai_route_via_ssh">Преко SSH</string>
     <string name="connections_ai_route_via_reticulum">Преко Reticulum</string>
     <string name="connections_field_ai_route_carrier">Носећа веза</string>
     <string name="connections_dropdown_select_carrier">Изабери везу</string>
-    <string name="connections_helper_ai_route">Руторира крајњу тачку преко носиоца: SSH отвара локално прослеђивање кроз сесију носиоца, Reticulum прави мост преко мреже. Носилац мора бити повезан за Reticulum руте.</string>
+    <string name="connections_helper_ai_route">Рутира крајњу тачку преко носиоца: SSH отвара локално прослеђивање кроз сесију носиоца, Reticulum прави мост преко мреже. Носилац мора бити повезан за Reticulum руте.</string>
     <string name="connections_helper_add_reticulum_first">Прво додајте Reticulum везу</string>
     <string name="connections_toggle_rdp_nla">Network Level Authentication (NLA)</string>
     <string name="connections_helper_mosh_required">На удаљеном хосту је потребан mosh-server</string>
@@ -462,6 +465,10 @@
     <string name="connections_helper_spice_auth">SPICE користи један необавезни тикет/лозинку. Оставите празно у случају сервера који не користи тикете.</string>
     <string name="connections_helper_rdp_host_via_ssh">Како се приступа RDP серверу са SSH сервера — обично 127.0.0.1 ако се налазе на истој машини.</string>
     <string name="connections_helper_rdp_nla">Подразумевано је укључено. Искључите ако сервер одбија Haven-ов NLA (неке Windows Server 2025 конфигурације — „Require NLA” само за SSL на серверу мора бити искључено да би се успоставила веза).</string>
+    <string name="connections_toggle_rdp_kerberos">Користи Kerberos аутентификацију</string>
+    <string name="connections_helper_rdp_kerberos">Аутентификација путем Kerberos-а унутар NLA (SPNEGO). Користите име хоста (FQDN) сервера, а не IP адресу.</string>
+    <string name="connections_field_rdp_kdc_optional">KDC сервер (опционо)</string>
+    <string name="connections_helper_rdp_kdc">Оставите празно за откривање путем _kerberos._tcp.&lt;realm&gt; DNS SRV. Унесите host, host:port или tcp://host:88 за ручни унос.</string>
     <string name="connections_action_manage_tunnels">Управљање тунелима…</string>
     <string name="connections_helper_cloudflare_routing">Рутира се кроз Cloudflare Tunnel конектор. Хост изнад се користи као име хоста тунела; порт се не примењује (конектор одлучује о узводном SSH циљу).</string>
     <string name="connections_vnc_depth_24">24-битна боја (најбољи квалитет)</string>
@@ -539,12 +546,16 @@
     <string name="connections_identity_not_an_identity">Тај фајл није Reticulum идентитет. Ништа није измењено.</string>
     <string name="connections_identity_install_failed">Идентитет није могао да се инсталира: %1$s. Претходни је још увек на месту.</string>
     <string name="connections_identity_unreadable">Тај фајл није могао да се чита.</string>
-    <string name="connections_toggle_forward_x11">Prosledi X11 ekran</string>
-    <string name="connections_helper_forward_x11">Tuneluje udaljeni port 6010 ka X11 serveru na telefonu, pokreće instalirano X11 radno okruženje po potrebi i izvozi DISPLAY=localhost:10.0 u SSH školjci.</string>
-    <string name="connections_toggle_forward_pulseaudio">Prosledi PulseAudio</string>
-    <string name="connections_helper_forward_pulseaudio">Pokreće PulseAudio most na telefonu, tuneluje udaljeni port 14713 ka lokalnom portu 4713 i izvozi PULSE_SERVER=tcp:127.0.0.1:14713 u SSH školjci.</string>
+    <string name="connections_toggle_forward_x11">Проследи X11 екран</string>
+    <string name="connections_helper_forward_x11">Тунелује удаљени порт 6010 ка X11 серверу на телефону, покреће инсталирано X11 радно окружење по потреби и извози DISPLAY=localhost:10.0 у SSH љуски.</string>
+    <string name="connections_toggle_forward_pulseaudio">Проследи PulseAudio</string>
+    <string name="connections_helper_forward_pulseaudio">Покреће PulseAudio мост на телефону, тунелује удаљени порт 14713 ка локалном порту 4713 и извози PULSE_SERVER=tcp:127.0.0.1:14713 у SSH љуски.</string>
     <string name="connections_toggle_persist_rediscovered_host">Сачувај поново откривену LAN адресу</string>
     <string name="connections_helper_persist_rediscovered_host">Ажурира профил када локални рачунар понуди исти SSH кључ домаћина на новој IPv4 адреси. Искључите да бисте се повезали преко откривене адресе само за ту сесију и задржали подешени домаћин (нпр. WireGuard IP).</string>
+    <string name="connections_toggle_legacy_host_key_fallback">Понови покушај са старим ssh-rsa кључем домаћина</string>
+    <string name="connections_helper_legacy_host_key_fallback">Када сервер нуди само стари SHA-1 ssh-rsa кључ домаћина, веза се поново покушава једном са додатим тим алгоритмом. Модерни алгоритми се и даље покушавају први, тако да сервери који их подржавају нису погођени. Искључите да бисте добили грешку уместо да ослабите руковање.</string>
+    <string name="connections_toggle_netbird_ssh_jwt">NetBird SSH пријава (JWT)</string>
+    <string name="connections_helper_netbird_ssh_jwt">За NetBird SSH сервере који захтевају пријаву: аутентификујте се својим NetBird идентитетом у прегледачу и користите добијени токен као SSH лозинку. Примењује се само када ова веза користи NetBird тунел.</string>
     <string name="connections_auth_banner_title">SSH аутентификација</string>
     <string name="connections_auth_banner_open_link">Отвори везу</string>
     <string name="connections_field_keyboard_layout">Распоред тастатуре</string>
@@ -556,4 +567,46 @@
     <string name="connections_local_mode_android">Android</string>
     <string name="connections_local_mode_shizuku">Shizuku</string>
     <string name="connections_local_shell_shizuku_desc">Покреће привилеговану Андроид љуску (/system/bin/sh) преко сервиса Shizuku (ADB uid 2000 или root). Потребно је да Shizuku буде покренут и одобрен.</string>
+    <string name="connections_section_glkvm">GLKVM / PiKVM подешавања</string>
+    <string name="connections_field_glkvm_layout">Распоред тастатуре циља</string>
+    <string name="connections_helper_glkvm">GLKVM и PiKVM (kvmd преко HTTPS) — покреће физичког миша и тастатуру циља. TLS користи поверење-при-првој-употреби и распоред тастатуре циља контролише откуцане карактере (надовежите ваш 6-цифрени 2FA кôд на лозинку ако је укључена PiKVM 2FA). Рутирајте кроз SSH тунел или WireGuard/Tailscale профил да му приступите ван LAN мреже.</string>
+    <string name="connections_field_saved_password">Сачувана лозинка (SSH / sudo)</string>
+    <string name="connections_helper_saved_password">Није обавезно. Шифрује се у Android Keystore и користи за SSH пријаву лозинком и биометријски-пропуштено sudo попуњавање у терминалу.</string>
+    <string name="connections_field_rdp_audio">Репродукција звука</string>
+    <string name="connections_rdp_audio_device">Репродукуј на овом уређају</string>
+    <string name="connections_rdp_audio_remote">Репродукуј на удаљеном рачунару</string>
+    <string name="connections_rdp_audio_disabled">Никад</string>
+    <string name="connections_toggle_rdp_clipboard">Дели привремену меморију</string>
+    <string name="connections_helper_rdp_clipboard">Подразумевано искључено. Омогућава двосмерну синхронизацију текстуалне привремене меморије између овог уређаја и удаљене сесије.</string>
+    <string name="connections_field_rdp_shared_folder">Дељена фасцикла</string>
+    <string name="connections_rdp_shared_folder_none">Ниједна</string>
+    <string name="connections_button_choose_folder">Изабери фасциклу</string>
+    <string name="connections_helper_rdp_shared_folder">Подразумевано искључено. Приказује једну изабрану фасциклу удаљеном рачунару као преусмерени диск.</string>
+    <string name="connections_toggle_rdp_location">Дели локацију</string>
+    <string name="connections_helper_rdp_location">Подразумевано искључено. Прослеђује GNSS/мрежну локацију уређаја удаљеној сесији.</string>
+    <string name="connections_toggle_rdp_camera">Дели камеру</string>
+    <string name="connections_helper_rdp_camera">Подразумевано искључено. Излаже камере уређаја удаљеној сесији за снимање видеа.</string>
+    <string name="connections_toggle_rdp_microphone">Дели микрофон</string>
+    <string name="connections_helper_rdp_microphone">Подразумевано искључено. Преноси звук микрофона уређаја удаљеној сесији.</string>
+    <string name="connections_toggle_local_shell_root">Покрени као root (su)</string>
+    <string name="connections_helper_local_shell_root">Подразумевано искључено. Покреће интерактивну root шкољку преко su при отварању Android шкољке.</string>
+    <string name="connections_field_local_working_dir">Почетни директоријум</string>
+    <string name="connections_helper_local_working_dir">Опциони почетни директоријум (на пример / или /sdcard). Оставите празно за подразумевани директоријум апликације.</string>
+    <string name="connections_toggle_ssh_keepalive">SSH keepalive</string>
+    <string name="connections_helper_ssh_keepalive">Повремено шаље SSH keepalive поруке како неактивне сесије не би биле прекинуте од стране рутера или заштитног зида.</string>
+    <string name="connections_field_ssh_keepalive_interval">Keepalive интервал (секунде)</string>
+    <string name="connections_helper_ssh_keepalive_interval">Оставите празно за подразумеваних 15 секунди или унесите интервал у секундама (нпр. 60 или 1).</string>
+    <string name="connections_toggle_local_color_prompt">Промпт у боји</string>
+    <string name="connections_helper_local_color_prompt">Приказује mksh промпт у боји са корисником, хостом, директоријумом и ненултим статусом излаза.</string>
+    <string name="connections_field_local_custom_ps1">Прилагођени промпт (PS1)</string>
+    <string name="connections_helper_local_custom_ps1">Опциони PS1 за mksh. Оставите празно за подразумевани или обојени промпт; ~/.mkshrc се учитава последњи.</string>
+    <string name="connections_field_local_shell_command">Извршни фајл шкољке</string>
+    <string name="connections_helper_local_shell_command">Опциона путања или име бинарног фајла шкољке (нпр. /data/local/tmp/bin/zsh). Враћа се на /system/bin/sh ако није пронађен.</string>
+    <string name="connections_hostkey_weak_warning">Упозорење: овај сервер је понудио слаб кључ хоста. Препоручује се Ed25519.</string>
+    <string name="connections_hostkey_rsa2048_warning">Напомена: RSA-2048 кључ хоста — размотрите укључивање Ed25519 кључа на серверу.</string>
+    <string name="connections_toggle_refuse_rsa">Одбиј RSA алгоритме</string>
+    <string name="connections_helper_refuse_rsa">Забрањује RSA кључеве хоста и корисника за ову везу (само Ed25519 / ECDSA).</string>
+    <string name="connections_toggle_require_pq_kex">Захтевај постквантни KEX</string>
+    <string name="connections_helper_require_pq_kex">Прекида повезивање ако сервер не договори mlkem768x25519 или sntrup761x25519.</string>
 </resources>
+

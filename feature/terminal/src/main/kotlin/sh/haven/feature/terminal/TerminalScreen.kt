@@ -1321,6 +1321,24 @@ fun TerminalScreen(
         )
     }
 
+    val uploadFailures by viewModel.attachCoordinator.failures.collectAsState()
+    if (uploadFailures.isNotEmpty()) {
+        val dismiss = viewModel.attachCoordinator::dismissFailures
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(stringResource(R.string.terminal_attach_failed)) },
+            text = {
+                Text(
+                    uploadFailures.joinToString("\n\n") { "${it.fileName}\n${it.reason}" },
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = dismiss) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
+    }
+
     val uploadProgress by viewModel.attachCoordinator.progress.collectAsState()
     Column(modifier = Modifier.fillMaxSize()) {
         uploadProgress?.let { sh.haven.feature.sftp.attach.AttachUploadProgress(it) }

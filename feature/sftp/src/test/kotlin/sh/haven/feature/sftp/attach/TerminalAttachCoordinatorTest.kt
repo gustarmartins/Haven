@@ -107,6 +107,9 @@ class TerminalAttachCoordinatorTest {
         val pasted = attachInto(listOf(file("a.png"), file("bad.bin"), file("c.txt")), "/tmp")
 
         assertEquals("'/tmp/a.png' '/tmp/c.txt'", pasted)
+        assertEquals(listOf(TerminalAttachCoordinator.UploadFailure("bad.bin", "disk full")), coordinator.failures.value)
+        coordinator.dismissFailures()
+        assertEquals(emptyList<TerminalAttachCoordinator.UploadFailure>(), coordinator.failures.value)
         verify { notifications.finish(uploaded = 2, failed = 1) }
     }
 

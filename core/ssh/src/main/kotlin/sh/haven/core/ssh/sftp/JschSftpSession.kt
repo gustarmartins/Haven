@@ -5,6 +5,8 @@ import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.SftpException
 import com.jcraft.jsch.SftpProgressMonitor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import sh.haven.core.ssh.SshIoException
 import java.io.InputStream
@@ -28,64 +30,77 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class JschSftpSession(private val channel: ChannelSftp) : SftpSession {
 
+    // The Files picker, folder counts and terminal uploads can share this session.
+    // JSch has a single packet buffer and reply reader per ChannelSftp.
+    private val channelMutex = Mutex()
+
+    private suspend fun <T> onChannel(block: () -> T): T = withContext(Dispatchers.IO) {
+        channelMutex.withLock {
+            try {
+                translatingJschErrors(block)
+            } catch (e: SshIoException) {
+                if (e.cause is SftpException && e.message?.startsWith("invalid type=") == true) {
+                    // Discard outstanding replies and release any open server handles.
+                    close()
+                    throw SshIoException("Unexpected SFTP reply (${e.message}). Retry the transfer.", e)
+                }
+                throw e
+            }
+        }
+    }
+
     override val isConnected: Boolean
         get() = channel.isConnected
 
     override suspend fun list(path: String, onEntry: (SftpAttrs) -> ListResult) =
-        withContext(Dispatchers.IO) {
-            translatingJschErrors {
-                channel.ls(path) { ls ->
-                    val name = ls.filename
-                    if (name == "." || name == "..") {
-                        ChannelSftp.LsEntrySelector.CONTINUE
-                    } else {
-                        val attrs = ls.attrs
-                        val verdict = onEntry(
-                            SftpAttrs(
-                                filename = name,
-                                isDirectory = attrs.isDir,
-                                isSymlink = attrs.isLink,
-                                size = attrs.size,
-                                modifiedTimeSeconds = attrs.mTime,
-                                permissions = attrs.permissionsString ?: "",
-                                uid = attrs.uId,
-                                gid = attrs.gId,
-                            ),
-                        )
-                        when (verdict) {
-                            ListResult.CONTINUE -> ChannelSftp.LsEntrySelector.CONTINUE
-                            ListResult.BREAK -> ChannelSftp.LsEntrySelector.BREAK
-                        }
+        onChannel {
+            channel.ls(path) { ls ->
+                val name = ls.filename
+                if (name == "." || name == "..") {
+                    ChannelSftp.LsEntrySelector.CONTINUE
+                } else {
+                    val attrs = ls.attrs
+                    val verdict = onEntry(
+                        SftpAttrs(
+                            filename = name,
+                            isDirectory = attrs.isDir,
+                            isSymlink = attrs.isLink,
+                            size = attrs.size,
+                            modifiedTimeSeconds = attrs.mTime,
+                            permissions = attrs.permissionsString ?: "",
+                            uid = attrs.uId,
+                            gid = attrs.gId,
+                        ),
+                    )
+                    when (verdict) {
+                        ListResult.CONTINUE -> ChannelSftp.LsEntrySelector.CONTINUE
+                        ListResult.BREAK -> ChannelSftp.LsEntrySelector.BREAK
                     }
                 }
             }
             Unit
         }
 
-    override suspend fun stat(path: String): SftpAttrs = withContext(Dispatchers.IO) {
-        translatingJschErrors {
-            val attrs = channel.stat(path)
-            SftpAttrs(
-                filename = path.substringAfterLast('/').ifEmpty { path },
-                isDirectory = attrs.isDir,
-                isSymlink = attrs.isLink,
-                size = attrs.size,
-                modifiedTimeSeconds = attrs.mTime,
-                permissions = attrs.permissionsString ?: "",
-                uid = attrs.uId,
-                gid = attrs.gId,
-            )
-        }
+    override suspend fun stat(path: String): SftpAttrs = onChannel {
+        val attrs = channel.stat(path)
+        SftpAttrs(
+            filename = path.substringAfterLast('/').ifEmpty { path },
+            isDirectory = attrs.isDir,
+            isSymlink = attrs.isLink,
+            size = attrs.size,
+            modifiedTimeSeconds = attrs.mTime,
+            permissions = attrs.permissionsString ?: "",
+            uid = attrs.uId,
+            gid = attrs.gId,
+        )
     }
 
     override suspend fun download(
         srcPath: String,
         output: OutputStream,
         onBytes: (transferred: Long, total: Long) -> Unit,
-    ) = withContext(Dispatchers.IO) {
-        translatingJschErrors {
-            channel.get(srcPath, output, lambdaMonitor(sizeHint = -1, onBytes = onBytes))
-        }
+    ) = onChannel {
+        channel.get(srcPath, output, lambdaMonitor(sizeHint = -1, onBytes = onBytes))
     }
 
     override suspend fun upload(
@@ -94,14 +109,12 @@ internal class JschSftpSession(private val channel: ChannelSftp) : SftpSession {
         destPath: String,
         mode: SftpWriteMode,
         onBytes: (transferred: Long, total: Long) -> Unit,
-    ) = withContext(Dispatchers.IO) {
-        translatingJschErrors {
-            val jschMode = when (mode) {
-                SftpWriteMode.OVERWRITE -> ChannelSftp.OVERWRITE
-                SftpWriteMode.RESUME -> ChannelSftp.RESUME
-            }
-            channel.put(input, destPath, lambdaMonitor(sizeHint = sizeHint, onBytes = onBytes), jschMode)
+    ) = onChannel {
+        val jschMode = when (mode) {
+            SftpWriteMode.OVERWRITE -> ChannelSftp.OVERWRITE
+            SftpWriteMode.RESUME -> ChannelSftp.RESUME
         }
+        channel.put(input, destPath, lambdaMonitor(sizeHint = sizeHint, onBytes = onBytes), jschMode)
     }
 
     override suspend fun openInputStream(path: String, offset: Long): InputStream =
@@ -173,29 +186,17 @@ internal class JschSftpSession(private val channel: ChannelSftp) : SftpSession {
             }
         }
 
-    override suspend fun home(): String = withContext(Dispatchers.IO) {
-        translatingJschErrors { channel.home }
-    }
+    override suspend fun home(): String = onChannel { channel.home }
 
-    override suspend fun mkdir(path: String) = withContext(Dispatchers.IO) {
-        translatingJschErrors { channel.mkdir(path) }
-    }
+    override suspend fun mkdir(path: String) = onChannel { channel.mkdir(path) }
 
-    override suspend fun rmdir(path: String) = withContext(Dispatchers.IO) {
-        translatingJschErrors { channel.rmdir(path) }
-    }
+    override suspend fun rmdir(path: String) = onChannel { channel.rmdir(path) }
 
-    override suspend fun rm(path: String) = withContext(Dispatchers.IO) {
-        translatingJschErrors { channel.rm(path) }
-    }
+    override suspend fun rm(path: String) = onChannel { channel.rm(path) }
 
-    override suspend fun rename(from: String, to: String) = withContext(Dispatchers.IO) {
-        translatingJschErrors { channel.rename(from, to) }
-    }
+    override suspend fun rename(from: String, to: String) = onChannel { channel.rename(from, to) }
 
-    override suspend fun chmod(path: String, mode: Int) = withContext(Dispatchers.IO) {
-        translatingJschErrors { channel.chmod(mode, path) }
-    }
+    override suspend fun chmod(path: String, mode: Int) = onChannel { channel.chmod(mode, path) }
 
     override fun close() {
         try {

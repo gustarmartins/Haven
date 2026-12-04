@@ -34,7 +34,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          ./gradlew :feature:sftp:testDebugUnitTest :feature:terminal:testDebugUnitTest
+          ./gradlew :core:ssh:testDebugUnitTest --tests sh.haven.core.ssh.sftp.JschSftpSessionContractTest
+          :feature:sftp:testDebugUnitTest :feature:terminal:testDebugUnitTest
           :app:testArm64FullDebugUnitTest :core:data:testDebugUnitTest
           -PtargetAbi=arm64 -PunsignedRelease
           -PexcludeSshlibContractTests=true -PskipWaylandNatives=true

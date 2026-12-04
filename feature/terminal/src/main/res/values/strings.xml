@@ -200,4 +200,5 @@
     <string name="terminal_split_with_named">Split with %1$s</string>
     <string name="terminal_unsplit">Unsplit</string>
     <string name="terminal_resize_split_panes">Resize split panes</string>
+    <string name="terminal_attach_failed">Could not attach these files</string>
 </resources>

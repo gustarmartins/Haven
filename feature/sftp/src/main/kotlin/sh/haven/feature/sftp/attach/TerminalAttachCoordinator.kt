@@ -87,6 +87,12 @@ class TerminalAttachCoordinator @Inject constructor(
         val fileCount: Int = 1,
     )
 
+    data class UploadFailure(val fileName: String, val reason: String)
+
+    private val _failures = MutableStateFlow<List<UploadFailure>>(emptyList())
+    val failures: StateFlow<List<UploadFailure>> = _failures.asStateFlow()
+    fun dismissFailures() { _failures.value = emptyList() }
+
     private val attachMutex = Mutex()
 
     private fun publish(progress: Progress) {
@@ -121,7 +127,8 @@ class TerminalAttachCoordinator @Inject constructor(
             _pendingRequest.value = null
         } ?: return@withLock null
         val references = mutableListOf<String>()
-        var failed = 0
+        val failed = mutableListOf<UploadFailure>()
+        dismissFailures()
         try {
             files.forEachIndexed { index, file ->
                 // Publish before connecting: DNS/authentication can itself be
@@ -132,11 +139,12 @@ class TerminalAttachCoordinator @Inject constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    failed++
+                    failed += UploadFailure(file.fileName, error.localizedMessage?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName)
                     Log.e(TAG, "Upload failed for ${file.fileName}", error)
                 }
             }
-            notifications.finish(references.size, failed)
+            _failures.value = failed.toList()
+            notifications.finish(references.size, failed.size)
         } catch (cancelled: CancellationException) {
             notifications.cancelled()
             throw cancelled
